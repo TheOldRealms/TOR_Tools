@@ -891,6 +891,11 @@ public partial class MainWindowViewModel : ViewModelBase
         StatusMessage = "Opening workspace settings...";
     }
 
+    public event EventHandler? OpenTpacViewerRequested;
+
+    [RelayCommand]
+    private void OpenTpacViewer() => OpenTpacViewerRequested?.Invoke(this, EventArgs.Empty);
+
     [RelayCommand]
     private void Exit()
     {

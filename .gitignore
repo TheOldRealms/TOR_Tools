@@ -78,5 +78,11 @@ tmpclaude-*-cwd
 # Distribution builds
 dist/
 
+# Local tpac extraction output (populated per user by tpac_extract MCP tool)
+tpac-extracted/
+
+# Scratch / one-off diagnostics (tpac_inspect etc.)
+scratch/
+
 # Windows reserved names (accidentally created)
 nul

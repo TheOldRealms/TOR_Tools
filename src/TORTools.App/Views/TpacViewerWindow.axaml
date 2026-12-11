@@ -1,0 +1,157 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:TORTools.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
+        x:Class="TORTools.App.Views.TpacViewerWindow"
+        x:DataType="vm:TpacViewerWindowViewModel"
+        Title="TPAC Viewer"
+        Width="1100" Height="700"
+        WindowStartupLocation="CenterOwner">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- Top bar: tpac path + open button -->
+        <Border Grid.Row="0"
+                Background="#36393f"
+                BorderBrush="#202225"
+                BorderThickness="0,0,0,1"
+                Padding="12,10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="TPAC:"
+                           VerticalAlignment="Center"
+                           Foreground="#dcddde"
+                           Margin="0,0,8,0"/>
+                <TextBox Grid.Column="1"
+                         Text="{Binding LoadedTpacPath, Mode=OneWay, FallbackValue=''}"
+                         IsReadOnly="True"
+                         VerticalAlignment="Center"
+                         Background="#2f3136"
+                         Foreground="#dcddde"
+                         BorderThickness="1"
+                         BorderBrush="#202225"/>
+                <Button Grid.Column="2"
+                        Content="Open .tpac…"
+                        Click="OpenTpac_Click"
+                        Margin="8,0,0,0"
+                        IsEnabled="{Binding !Busy}"/>
+            </Grid>
+        </Border>
+
+        <!-- Main area: textures list | preview | extract options -->
+        <Grid Grid.Row="1" ColumnDefinitions="260,*,260">
+
+            <!-- Left: textures list -->
+            <Border Grid.Column="0"
+                    Background="#2f3136"
+                    BorderBrush="#202225"
+                    BorderThickness="0,0,1,0">
+                <Grid RowDefinitions="Auto,*">
+                    <TextBlock Grid.Row="0"
+                               Text="Textures"
+                               FontWeight="SemiBold"
+                               Margin="12,10,12,6"
+                               Foreground="#dcddde"/>
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding Textures}"
+                             SelectedItem="{Binding SelectedTexture, Mode=TwoWay}"
+                             Background="Transparent"
+                             BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TpacTextureItem">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding Name}" Foreground="#dcddde" FontSize="13"/>
+                                    <TextBlock Text="{Binding Summary}" Foreground="#72767d" FontSize="11"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Center: preview -->
+            <Border Grid.Column="1" Background="#1e1f22" Padding="12">
+                <Grid>
+                    <!-- Checkerboard background hint (static color; could become a repeating pattern later) -->
+                    <Border Background="#141518"/>
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <Image Source="{Binding Preview}"
+                               Stretch="None"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                    <TextBlock Text="Select a texture on the left."
+                               IsVisible="{Binding Preview, Converter={x:Static ObjectConverters.IsNull}}"
+                               Foreground="#72767d"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+
+            <!-- Right: extract options -->
+            <Border Grid.Column="2"
+                    Background="#2f3136"
+                    BorderBrush="#202225"
+                    BorderThickness="1,0,0,0"
+                    Padding="12">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Extract"
+                               FontWeight="SemiBold"
+                               Foreground="#dcddde"/>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Output folder" Foreground="#b9bbbe" FontSize="12"/>
+                        <TextBox Text="{Binding OutputDir, Mode=TwoWay}"
+                                 Background="#36393f"
+                                 Foreground="#dcddde"
+                                 BorderBrush="#202225"/>
+                        <Button Content="Open folder…"
+                                Command="{Binding OpenOutputFolderCommand}"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,4,0,0"/>
+                    </StackPanel>
+
+                    <CheckBox Content="Slice per-sprite PNGs"
+                              IsChecked="{Binding SliceSprites, Mode=TwoWay}"
+                              Foreground="#dcddde"
+                              ToolTip.Tip="Also writes one PNG per named sprite in SpriteData.xml (buttons, frames, icons)."/>
+
+                    <Separator Background="#202225"/>
+
+                    <Button Content="Extract selected"
+                            Command="{Binding ExtractSelectedCommand}"
+                            IsEnabled="{Binding HasSelectedTexture}"
+                            HorizontalAlignment="Stretch"
+                            Background="#43b581"
+                            Foreground="White"
+                            Padding="12,8"/>
+                    <Button Content="Extract all textures"
+                            Command="{Binding ExtractAllCommand}"
+                            IsEnabled="{Binding HasTpacLoaded}"
+                            HorizontalAlignment="Stretch"
+                            Padding="12,8"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Bottom: status -->
+        <Border Grid.Row="2"
+                Background="#2f3136"
+                BorderBrush="#202225"
+                BorderThickness="0,1,0,0"
+                Padding="12,6">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="{Binding Status}" Foreground="#dcddde" VerticalAlignment="Center"/>
+                <TextBlock Text="working…"
+                           Foreground="#faa61a"
+                           FontStyle="Italic"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding Busy}"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+
+</Window>

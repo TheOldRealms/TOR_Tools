@@ -92,7 +92,8 @@ builder.Services.AddMcpServer(options =>
 .WithTools<StringsTools>()
 .WithTools<TranslationTools>()
 .WithTools<SettlementsTools>()
-.WithTools<SpritePackTools>();
+.WithTools<SpritePackTools>()
+.WithTools<TpacExtractTools>();
 
 var app = builder.Build();
 
