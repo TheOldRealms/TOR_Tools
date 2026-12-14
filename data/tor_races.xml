@@ -23,7 +23,10 @@
   <Race id="wraith" displayName="Wraith" description="Incorporeal undead spirits (Cairn Wraiths, Tomb Banshees)." />
   <Race id="spirit_host" displayName="Spirit Host" description="Swarms of tormented spirits." />
   <Race id="ghoul" displayName="Ghoul" description="Scavangers of battle remains." />
+  <Race id="zombie" displayName="Zombie" description="The walking dead." />
   
+  <Race id="tk_skeleton" displayName="Tombking Skeleton" description="Ancient warriors of Nehekhara." />
+  <Race id="ushabti" displayName="Ushabti" description="Ancient statues of Nehekhara." />
   <!-- Beastmen Races -->
   <Race id="ungor" displayName="Ungor" description="Lesser beastmen, often used as skirmishers." />
   <Race id="gor2" displayName="Gor2" description="True beastmen, the warriors of the herd." />
@@ -36,4 +39,5 @@
   <Race id="medium_humanoid_monster" displayName="Medium Humanoid Monster" description="Medium monster body type (Varghulfs, Rat Ogres, etc.)." />
   <Race id="ogre" displayName="Ogre" description="Large, brutish creatures from the Mountains of Mourn." />
   <Race id="giant" displayName="Giant" description="Massive humanoids." />
+  <Race id="cygor" displayName="Cygor" description="Massive Rock Throwing Monsters." />
 </Races>
