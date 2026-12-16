@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    Turns on the repo's git hooks (.githooks/) for this clone the first time
+    anyone builds, so nobody has to remember `git config core.hooksPath`.
+    Git can't do this itself: hooks are never enabled by cloning.
+
+    Skipped outside a git checkout and on CI. Never fails the build: if git is
+    missing or the command errors, the result is ignored.
+  -->
+  <Target Name="EnableGitHooks" BeforeTargets="Build"
+          Condition="Exists('$(MSBuildThisFileDirectory).git') And '$(CI)' != 'true'">
+    <Exec Command="git config core.hooksPath .githooks"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          IgnoreExitCode="true"
+          ContinueOnError="true"
+          StandardOutputImportance="low"
+          StandardErrorImportance="low" />
+  </Target>
+</Project>

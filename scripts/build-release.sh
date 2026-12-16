@@ -35,7 +35,13 @@ for bundle in "${BUNDLES[@]}"; do
   echo "==> $bundle ($rid)"
   # Start clean so files dropped from the build don't linger in the bundle.
   rm -rf "$bundle"
+  # The two -p flags make the output depend only on the code: no git commit id
+  # baked into the version (it would always be the previous commit, since the
+  # hook builds before the commit exists) and no local folder paths in the
+  # .pdb files, so every machine produces byte-identical bundles.
   dotnet publish "$proj" -c Release -r "$rid" --self-contained true \
+    -p:IncludeSourceRevisionInInformationalVersion=false \
+    -p:ContinuousIntegrationBuild=true \
     -o "$bundle" -nologo -v quiet
 done
 

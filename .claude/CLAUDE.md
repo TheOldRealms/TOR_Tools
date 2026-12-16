@@ -27,9 +27,9 @@ dotnet publish src/TORTools.App/TORTools.App.csproj -c Release -r win-x64 --self
 # Works from Git Bash on Windows or on Linux; pass folder names to build a subset
 bash scripts/build-release.sh
 
-# Enable the repo's git hooks once per clone (pre-commit rebuilds the bundles
-# when src/ or schemas/ change; also carries the Git LFS hooks)
-git config core.hooksPath .githooks
+# Repo git hooks live in .githooks/ (pre-commit rebuilds the bundles when
+# src/ or schemas/ change; also carries the Git LFS hooks). The first build
+# turns them on via Directory.Build.props; by hand: git config core.hooksPath .githooks
 # Skip the rebuild for one commit: SKIP_RELEASE=1 git commit ...
 
 # Run the pre-built release (no SDK needed)

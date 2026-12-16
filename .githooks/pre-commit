@@ -2,11 +2,13 @@
 # Rebuilds all four release bundles and stages them into this commit whenever
 # the commit touches src/ or schemas/, so the committed binaries never go stale.
 #
-# Enable once per clone:   git config core.hooksPath .githooks
+# Enabled automatically by the first build (Directory.Build.props), or by hand:
+#                          git config core.hooksPath .githooks
 # Skip for one commit:     SKIP_RELEASE=1 git commit ...
 #
-# Note: the build uses the working tree, not just the staged changes. If you
-# commit only part of your work, the bundles will still include the rest.
+# The build reads files from disk, so the hook refuses to run while src/ or
+# schemas/ hold changes that aren't part of this commit; otherwise the bundles
+# would contain code the commit doesn't.
 
 if [ -n "$SKIP_RELEASE" ]; then
   exit 0
@@ -14,6 +16,30 @@ fi
 
 if ! git diff --cached --name-only | grep -qE '^(src|schemas)/'; then
   exit 0
+fi
+
+# Edited tracked files that aren't staged.
+unstaged=$(git diff --name-only -- src schemas)
+# New files the build would pick up but the commit doesn't include. Hidden
+# folders are skipped, as .NET skips them too.
+untracked=$(git ls-files --others --exclude-standard -- src schemas \
+  | grep -E '\.(cs|axaml|xaml|json|resx|csproj|props|targets)$' \
+  | grep -vE '(^|/)\.[^/]+/')
+
+if [ -n "$unstaged$untracked" ]; then
+  {
+    echo "pre-commit: src/ or schemas/ have changes that aren't part of this commit."
+    echo "The release bundles are built from disk, so they would include them."
+    echo
+    [ -n "$unstaged" ] && echo "Edited but not staged:" && echo "$unstaged" | sed 's/^/  /'
+    [ -n "$untracked" ] && echo "New files not added:" && echo "$untracked" | sed 's/^/  /'
+    echo
+    echo "Stage them (git add), or set them aside until after the commit:"
+    [ -n "$unstaged" ] && echo "  edits:     git stash push --keep-index -- src schemas"
+    [ -n "$untracked" ] && echo "  new files: move them out of src/ and schemas/ for now"
+    echo "Or skip the rebuild for this commit: SKIP_RELEASE=1 git commit ..."
+  } >&2
+  exit 1
 fi
 
 if ! command -v dotnet >/dev/null 2>&1; then
