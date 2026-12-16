@@ -8,9 +8,7 @@
              x:Class="TORTools.App.Views.FileTabView"
              x:DataType="vm:FileTabViewModel">
 
-    <UserControl.Resources>
-        <converters:SeverityToColorConverter x:Key="SeverityToColorConverter"/>
-    </UserControl.Resources>
+    <!-- SeverityToColorConverter is in App.axaml resources -->
 
     <UserControl.Styles>
         <!-- Include cell styles from external file -->
@@ -64,48 +62,18 @@
                 Padding="4"
                 IsVisible="{Binding !HasError}">
             <StackPanel Orientation="Horizontal" Spacing="4">
-                <!-- Standard add row (for non-equipment-set files) -->
+                <!-- Standard add row -->
                 <Button Content="+ Add Row"
                         Command="{Binding AddRowCommand}"
                         ToolTip.Tip="Add new row after selection (Ctrl+Shift+A)"
                         Padding="8,4"
                         Background="#3ba55d"
-                        Foreground="#ffffff"
-                        IsVisible="{Binding !HasNestedVariations}"/>
-                <!-- Equipment set buttons -->
-                <Button Content="+ New Roster"
-                        Command="{Binding AddRosterCommand}"
-                        ToolTip.Tip="Add a new empty roster with one variation"
-                        Padding="8,4"
-                        Background="#3ba55d"
-                        Foreground="#ffffff"
-                        IsVisible="{Binding HasNestedVariations}"/>
-                <Button Content="+ Variation"
-                        Command="{Binding AddVariationCommand}"
-                        ToolTip.Tip="Add new variation to the selected roster"
-                        Padding="8,4"
-                        Background="#43b581"
-                        Foreground="#ffffff"
-                        IsVisible="{Binding HasNestedVariations}"/>
-                <!-- Standard duplicate (for non-equipment-set files) -->
+                        Foreground="#ffffff"/>
+                <!-- Standard duplicate -->
                 <Button Content="Duplicate"
                         Command="{Binding DuplicateRowCommand}"
                         ToolTip.Tip="Duplicate selected row (Ctrl+D)"
-                        Padding="8,4"
-                        IsVisible="{Binding !HasNestedVariations}"/>
-                <!-- Equipment set duplicate buttons -->
-                <Button Content="Dup. Variation"
-                        Command="{Binding DuplicateVariationCommand}"
-                        ToolTip.Tip="Duplicate the selected variation"
-                        Padding="8,4"
-                        IsVisible="{Binding HasNestedVariations}"/>
-                <Button Content="Dup. Roster"
-                        Command="{Binding DuplicateRosterCommand}"
-                        ToolTip.Tip="Duplicate the entire roster with all variations"
-                        Padding="8,4"
-                        Background="#2196F3"
-                        Foreground="#ffffff"
-                        IsVisible="{Binding HasNestedVariations}"/>
+                        Padding="8,4"/>
                 <Button Content="Delete"
                         Command="{Binding DeleteRowCommand}"
                         ToolTip.Tip="Delete selected row (Ctrl+Del)"
@@ -143,8 +111,10 @@
         </Border>
 
         <!-- DataGrid when loaded successfully -->
-        <Border Grid.Row="1" Padding="0,0,8,0">
-            <DataGrid x:Name="EntryGrid"
+        <Grid Grid.Row="1">
+            <!-- Right padding for scrollbar, bottom margin to prevent overlap with last row -->
+            <Border Padding="0,0,8,16">
+                <DataGrid x:Name="EntryGrid"
                       ItemsSource="{Binding DisplayRows}"
                       SelectedIndex="{Binding SelectedIndex}"
                       IsVisible="{Binding !HasError}"
@@ -162,96 +132,76 @@
                       LoadingRow="OnDataGridLoadingRow">
             <DataGrid.ContextMenu>
                 <ContextMenu>
-                    <!-- Standard row operations (for non-equipment-set files) -->
-                    <MenuItem Header="Insert Row Above" Command="{Binding InsertRowAboveCommand}"
-                              IsVisible="{Binding !HasNestedVariations}">
+                    <!-- Standard row operations -->
+                    <MenuItem Header="Insert Row Above" Command="{Binding InsertRowAboveCommand}">
                         <MenuItem.Icon>
                             <TextBlock Text="+" FontWeight="Bold" Foreground="#4CAF50"/>
                         </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Header="Insert Row Below" Command="{Binding AddRowCommand}"
-                              IsVisible="{Binding !HasNestedVariations}">
+                    <MenuItem Header="Insert Row Below" Command="{Binding AddRowCommand}">
                         <MenuItem.Icon>
                             <TextBlock Text="+" FontWeight="Bold" Foreground="#4CAF50"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator IsVisible="{Binding !HasNestedVariations}"/>
-
-                    <!-- Equipment set operations -->
-                    <MenuItem Header="Add New Roster" Command="{Binding AddRosterCommand}"
-                              IsVisible="{Binding HasNestedVariations}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="+" FontWeight="Bold" Foreground="#4CAF50"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="Add Variation" Command="{Binding AddVariationCommand}"
-                              IsVisible="{Binding HasNestedVariations}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="+" FontWeight="Bold" Foreground="#43b581"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator IsVisible="{Binding HasNestedVariations}"/>
-                    <MenuItem Header="Duplicate Variation" Command="{Binding DuplicateVariationCommand}"
-                              IsVisible="{Binding HasNestedVariations}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="⧉" FontSize="14"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="Duplicate Roster" Command="{Binding DuplicateRosterCommand}"
-                              IsVisible="{Binding HasNestedVariations}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="⧉" FontSize="14" Foreground="#2196F3"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator IsVisible="{Binding HasNestedVariations}"/>
-
-                    <!-- Copy/Paste (available for all files) -->
-                    <MenuItem Header="Copy Row" InputGesture="Ctrl+C" Command="{Binding CopyRowCommand}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="📋" FontSize="12"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="Paste Row" InputGesture="Ctrl+V" Command="{Binding PasteRowCommand}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="📄" FontSize="12"/>
                         </MenuItem.Icon>
                     </MenuItem>
                     <Separator/>
 
-                    <!-- Duplicate Row (only for non-equipment-set files) -->
-                    <MenuItem Header="Duplicate Row" Command="{Binding DuplicateRowCommand}"
-                              IsVisible="{Binding !HasNestedVariations}">
+                    <!-- Copy/Paste -->
+                    <MenuItem Header="Copy Row" InputGesture="Ctrl+C" Command="{Binding CopyRowCommand}">
                         <MenuItem.Icon>
-                            <TextBlock Text="⧉" FontSize="14"/>
+                            <TextBlock Text="&#x1F4CB;" FontSize="12"/>
                         </MenuItem.Icon>
                     </MenuItem>
-                    <Separator IsVisible="{Binding !HasNestedVariations}"/>
+                    <MenuItem Header="Paste Row" InputGesture="Ctrl+V" Command="{Binding PasteRowCommand}">
+                        <MenuItem.Icon>
+                            <TextBlock Text="&#x1F4C4;" FontSize="12"/>
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator/>
 
-                    <!-- Delete for regular files -->
-                    <MenuItem Header="Delete Row" Command="{Binding DeleteRowCommand}" Foreground="#C62828"
-                              IsVisible="{Binding !HasNestedVariations}">
+                    <!-- Duplicate Row -->
+                    <MenuItem Header="Duplicate Row" Command="{Binding DuplicateRowCommand}">
                         <MenuItem.Icon>
-                            <TextBlock Text="✕" FontWeight="Bold" Foreground="#C62828"/>
+                            <TextBlock Text="&#x29C9;" FontSize="14"/>
                         </MenuItem.Icon>
                     </MenuItem>
+                    <Separator/>
 
-                    <!-- Delete options for equipment sets -->
-                    <MenuItem Header="Delete Variation" Command="{Binding DeleteSelectedVariationCommand}" Foreground="#C62828"
-                              IsVisible="{Binding HasNestedVariations}">
+                    <!-- Delete Row -->
+                    <MenuItem Header="Delete Row" Command="{Binding DeleteRowCommand}" Foreground="#C62828">
                         <MenuItem.Icon>
-                            <TextBlock Text="✕" FontWeight="Bold" Foreground="#C62828"/>
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="Delete Roster" Command="{Binding DeleteSelectedRosterCommand}" Foreground="#B71C1C"
-                              IsVisible="{Binding HasNestedVariations}">
-                        <MenuItem.Icon>
-                            <TextBlock Text="✕✕" FontWeight="Bold" Foreground="#B71C1C" FontSize="10"/>
+                            <TextBlock Text="&#x2715;" FontWeight="Bold" Foreground="#C62828"/>
                         </MenuItem.Icon>
                     </MenuItem>
                 </ContextMenu>
             </DataGrid.ContextMenu>
-        </DataGrid>
-        </Border>
+            </DataGrid>
+            </Border>
+
+            <!-- Loading Overlay -->
+            <Border IsVisible="{Binding IsLoading}"
+                    Background="#DD202225"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch">
+                <Border Background="#36393f"
+                        CornerRadius="8"
+                        Padding="24,16"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        BorderBrush="#5865f2"
+                        BorderThickness="2">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="&#x21BB;"
+                                   FontSize="20"
+                                   Foreground="#5865f2"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Reloading..."
+                                   Foreground="#dcddde"
+                                   FontSize="14"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
 
         <!-- Validation Panel -->
         <Border Grid.Row="2"

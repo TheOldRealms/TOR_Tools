@@ -12,6 +12,8 @@ namespace TORTools.App.Services;
 public class FileSaverService
 {
     private readonly IXmlDocumentService _xmlService;
+    private readonly CrossReferenceService _crossRefService = new();
+    private readonly FilePathResolver _pathResolver = new();
 
     public FileSaverService(IXmlDocumentService xmlService)
     {
@@ -53,6 +55,18 @@ public class FileSaverService
                 GenerateCivilianClones(context);
             }
 
+            // Migrate legacy inline crossRef-with-sourceFile values (e.g. inline
+            // RaceLock="gor2" on <Item>) to their sidecar before the strip below drops
+            // them. Mirrors StandaloneDocumentStore.SaveDocument.
+            var migrationBaseDir = Path.GetDirectoryName(context.FilePath);
+            if (!string.IsNullOrEmpty(migrationBaseDir))
+            {
+                var migrated = _crossRefService.MigrateInlineLinkedFields(
+                    context.XmlEntries, context.Schema, migrationBaseDir, _pathResolver);
+                if (migrated > 0)
+                    Console.WriteLine($"[Save] Migrated {migrated} inline crossRef values to sidecar(s)");
+            }
+
             // Check if this is a multi-file schema that needs split saving
             if (context.Schema.AdditionalSourceFiles != null && context.Schema.AdditionalSourceFiles.Count > 0)
             {
@@ -64,9 +78,21 @@ public class FileSaverService
                 var compactFormat = context.Schema.CompactFormat;
                 var groupByField = context.Schema.GroupByField;
 
-                // Get linked fields that should not be written to the main file
+                // Fields that must NOT be written as inline attributes on the main element:
+                //  - LinkedField: value lives in a sidecar (e.g. tor_strings_metadata.xml).
+                //  - crossReference with SourceFile: value lives in the sidecar file
+                //    (e.g. RaceLock -> tor_extendeditemproperties.xml). Pure foreign-key
+                //    crossRefs (TargetFile only, like `culture`) are inline and keep the
+                //    regular path.
+                //  - localizationId: virtual field whose value is already carried by the
+                //    {=key} prefix on its sourceAttribute (e.g. name).
+                // Mirrors StandaloneDocumentStore.SaveDocument.
                 var linkedFields = context.Schema.Fields
-                    .Where(f => f.Value.LinkedField == true)
+                    .Where(f => f.Value.LinkedField == true
+                                || f.Value.Type == "localizationId"
+                                || (f.Value.Type == "crossReference"
+                                    && f.Value.CrossReference != null
+                                    && !string.IsNullOrEmpty(f.Value.CrossReference.SourceFile)))
                     .Select(f => f.Key)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -129,11 +155,32 @@ public class FileSaverService
 
             var xmlEntry = rowVm.XmlEntry;
 
+            // Clean up any ext_ attributes that shouldn't be on the main XML element
+            // These are cross-reference fields stored in tor_extendedunitproperties.xml
+            var extAttrsToRemove = xmlEntry.OriginalElement.Attributes()
+                .Where(a => a.Name.LocalName.StartsWith("ext_", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var attr in extAttrsToRemove)
+            {
+                attr.Remove();
+                context.Document!.HasUnsavedChanges = true;
+                Console.WriteLine($"[FileSaver] Removed invalid ext_ attribute: {attr.Name}");
+            }
+
             foreach (var columnName in context.ColumnNames)
             {
                 // Skip cross-reference columns - they're virtual and stored in other files
                 var fieldDef = context.Schema?.GetField(columnName);
                 if (fieldDef?.CrossReference != null)
+                    continue;
+
+                // Skip ext_ prefixed fields - these are always stored in external files (tor_extendedunitproperties.xml)
+                if (columnName.StartsWith("ext_", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // Skip virtual localizationId fields - value is read from the {=key} prefix
+                // on the sourceAttribute (e.g. name) and never written as its own attribute.
+                if (fieldDef?.Type == "localizationId")
                     continue;
 
                 var currentValue = rowVm[columnName];
@@ -168,7 +215,14 @@ public class FileSaverService
                     var normalizedCurrent = currentValue ?? "";
                     if (existingValue != normalizedCurrent)
                     {
-                        xmlEntry.SetNestedValue(fieldDef.NestedPath, currentValue);
+                        if (fieldDef.PairedCivilianVariant)
+                        {
+                            xmlEntry.SetEquipmentRosterWithCivilianPair(currentValue);
+                        }
+                        else
+                        {
+                            xmlEntry.SetNestedValue(fieldDef.NestedPath, currentValue);
+                        }
                         context.Document!.HasUnsavedChanges = true;
                     }
                     continue;
@@ -176,20 +230,65 @@ public class FileSaverService
 
                 var attr = xmlEntry.GetAttribute(columnName);
 
-                if (attr != null)
+                // Check if this field should have a localization key (has a localizationId field pointing to it)
+                var locIdField = context.Schema?.Fields.Values
+                    .FirstOrDefault(f => f.Type == "localizationId" &&
+                        (f.SourceAttribute ?? "name").Equals(columnName, StringComparison.OrdinalIgnoreCase));
+                var needsLocalization = locIdField != null;
+                var entryId = xmlEntry.Id ?? "";
+
+                // Check if user provided a localization key pattern in their input
+                var (userKey, userText) = LocalizationHelper.Unwrap(currentValue);
+
+                // Determine the final value to save
+                string? valueToSave = null;
+
+                if (userKey != null)
                 {
-                    // Existing attribute - update if changed
-                    if (attr.DisplayValue != currentValue)
+                    // User provided their own localization key via {=key}text format
+                    // Clean any multiple keys (use only the first one)
+                    valueToSave = LocalizationHelper.CleanMultipleKeys(currentValue);
+                }
+                else if (needsLocalization && !string.IsNullOrEmpty(entryId))
+                {
+                    // This field needs localization - ensure it has a key
+                    if (attr?.LocalizationKey != null)
                     {
-                        xmlEntry.SetAttributeValue(columnName,
-                            LocalizationHelper.Wrap(attr.LocalizationKey, currentValue ?? ""));
-                        context.Document!.HasUnsavedChanges = true;
+                        // Existing key - preserve it, just update display text
+                        valueToSave = LocalizationHelper.Wrap(attr.LocalizationKey, currentValue ?? "");
+                    }
+                    else
+                    {
+                        // No existing key - auto-generate one
+                        valueToSave = LocalizationHelper.EnsureKey(currentValue, entryId, locIdField!.AbilityPattern);
                     }
                 }
-                else if (!string.IsNullOrEmpty(currentValue))
+                else
                 {
-                    // New attribute on new entry - add it
-                    xmlEntry.SetAttributeValue(columnName, currentValue);
+                    // Regular field without localization requirements
+                    if (attr != null && attr.LocalizationKey != null)
+                    {
+                        // Had a key before - preserve it
+                        valueToSave = LocalizationHelper.Wrap(attr.LocalizationKey, currentValue ?? "");
+                    }
+                    else
+                    {
+                        // No key needed
+                        valueToSave = currentValue;
+                    }
+                }
+
+                // Apply the change if different from current
+                var existingRaw = attr?.RawValue ?? "";
+                if (existingRaw != valueToSave && !string.IsNullOrEmpty(valueToSave))
+                {
+                    xmlEntry.SetAttributeValue(columnName, valueToSave);
+                    context.Document!.HasUnsavedChanges = true;
+                }
+                else if (attr == null && !string.IsNullOrEmpty(valueToSave))
+                {
+                    // New attribute
+                    xmlEntry.SetAttributeValue(columnName, valueToSave);
                     context.Document!.HasUnsavedChanges = true;
                 }
             }
@@ -463,58 +562,59 @@ public class FileSaverService
     }
 
     /// <summary>
-    /// Auto-generates civilian clone EquipmentSets for each combat EquipmentSet.
+    /// Ensures each equipment roster has exactly one civilian variant, shaped to match
+    /// vanilla SandBox/ModuleData/sandbox_equipment_sets.xml: one trailing
+    /// &lt;EquipmentSet equipmentType="Civilian"&gt; sibling per roster regardless of how
+    /// many combat variations the roster has. Any legacy civilian markers
+    /// (civilian="true" or extra equipmentType="Civilian" entries) are stripped first so
+    /// the save is idempotent — repeated saves don't accumulate siblings.
     /// </summary>
     private void GenerateCivilianClones(FileEditContext context)
     {
         if (context.XmlEntries.Count == 0) return;
 
         var variationElementName = context.Schema?.VariationElement ?? "EquipmentSet";
-        var cloneCount = 0;
 
         foreach (var roster in context.XmlEntries)
         {
             var rosterId = roster.Id ?? "(no id)";
-
-            // IMPORTANT: Query the actual XElement children directly, not the cached Children collection
-            // This ensures we see the current state of the XML tree
             var rosterElement = roster.OriginalElement;
 
-            // Remove existing civilian clones first (query XElement directly)
             var civilianElements = rosterElement.Elements(variationElementName)
-                .Where(e => e.Attribute("civilian")?.Value?.Equals("true", StringComparison.OrdinalIgnoreCase) == true)
+                .Where(IsCivilianEquipmentSet)
                 .ToList();
-
-            Console.WriteLine($"[EquipmentSets] Roster {rosterId}: removing {civilianElements.Count} existing civilian clones");
 
             foreach (var civilianElement in civilianElements)
             {
                 civilianElement.Remove();
             }
 
-            // Get all combat sets directly from XElement (no civilian attribute)
-            var combatElements = rosterElement.Elements(variationElementName)
-                .Where(e => e.Attribute("civilian")?.Value?.Equals("true", StringComparison.OrdinalIgnoreCase) != true)
-                .ToList();
-
-            Console.WriteLine($"[EquipmentSets] Roster {rosterId}: found {combatElements.Count} combat variations to clone");
-
-            // Clone each combat set as civilian
-            foreach (var combatElement in combatElements)
+            var combatElements = rosterElement.Elements(variationElementName).ToList();
+            if (combatElements.Count == 0)
             {
-                var civilianClone = new XElement(combatElement);
-                civilianClone.SetAttributeValue("civilian", "true");
-
-                // Add after the combat set
-                combatElement.AddAfterSelf(civilianClone);
-                cloneCount++;
+                Console.WriteLine($"[EquipmentSets] Roster {rosterId}: no combat sets, skipping civilian");
+                roster.RefreshChildren();
+                continue;
             }
 
-            // Refresh the Children collection to match the modified XElement tree
+            var source = combatElements[0];
+            var clone = new XElement(source);
+            clone.Attribute("civilian")?.Remove();
+            clone.SetAttributeValue("equipmentType", "Civilian");
+            combatElements[^1].AddAfterSelf(clone);
+
+            Console.WriteLine($"[EquipmentSets] Roster {rosterId}: stripped {civilianElements.Count} old civilian entries, emitted 1 (from {combatElements.Count} combat sets)");
             roster.RefreshChildren();
         }
+    }
 
-        Console.WriteLine($"[EquipmentSets] Generated {cloneCount} civilian clones total");
+    internal static bool IsCivilianEquipmentSet(XElement element)
+    {
+        var civilianAttr = element.Attribute("civilian")?.Value;
+        if (!string.IsNullOrEmpty(civilianAttr) && civilianAttr.Equals("true", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var typeAttr = element.Attribute("equipmentType")?.Value;
+        return !string.IsNullOrEmpty(typeAttr) && typeAttr.Equals("Civilian", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

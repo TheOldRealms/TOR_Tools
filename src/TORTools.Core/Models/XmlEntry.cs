@@ -241,6 +241,36 @@ public class XmlEntry
         var elementPath = parts[0];
         var attributeName = parts.Length > 1 ? parts[1] : null;
 
+        // Special case: Equipments/EquipmentSet[1]/@id — the "[1]" index needs the
+        // element to already exist, but when the user sets the equipment roster on
+        // a brand-new character the <Equipments> container is empty. Create the
+        // combat <EquipmentSet> inline so the write succeeds. The civilian pair
+        // (if the schema requests one) is handled by SetEquipmentRosterWithCivilianPair.
+        if (elementPath == "Equipments/EquipmentSet[1]"
+            && attributeName == "id"
+            && !string.IsNullOrEmpty(value))
+        {
+            var equipments = OriginalElement.Element("Equipments");
+            if (equipments == null)
+            {
+                equipments = new XElement("Equipments");
+                OriginalElement.Add(equipments);
+            }
+            var firstCombat = equipments.Elements("EquipmentSet")
+                .FirstOrDefault(e => e.Attribute("equipmentType")?.Value != "Civilian");
+            if (firstCombat == null)
+            {
+                firstCombat = new XElement("EquipmentSet", new XAttribute("id", value));
+                equipments.Add(firstCombat);
+            }
+            else
+            {
+                firstCombat.SetAttributeValue("id", value);
+            }
+            IsModified = true;
+            return;
+        }
+
         // Navigate to or create the target element
         var targetElement = NavigateOrCreateElement(OriginalElement, elementPath);
         if (targetElement == null) return; // Can't create indexed/filtered elements
@@ -271,6 +301,103 @@ public class XmlEntry
         }
 
         IsModified = true;
+    }
+
+    /// <summary>
+    /// Reads the id attribute of the civilian equipment set reference
+    /// (&lt;EquipmentSet id="..." equipmentType="Civilian"/&gt;) if present.
+    /// </summary>
+    public string? GetCivilianEquipmentId()
+    {
+        return OriginalElement.Element("Equipments")?.Elements("EquipmentSet")
+            .FirstOrDefault(e => e.Attribute("equipmentType")?.Value == "Civilian")
+            ?.Attribute("id")?.Value;
+    }
+
+    /// <summary>
+    /// Writes combat and civilian equipment set references independently.
+    /// Pass the same id to both for a mirrored setup, different ids for an
+    /// explicit civilian loadout. Clearing combat drops the whole &lt;Equipments&gt;
+    /// block.
+    /// </summary>
+    public void SetEquipmentRosterPair(string? combatId, string? civilianId)
+    {
+        if (string.IsNullOrEmpty(combatId))
+        {
+            var equipments = OriginalElement.Element("Equipments");
+            if (equipments == null)
+            {
+                IsModified = true;
+                return;
+            }
+            foreach (var set in equipments.Elements("EquipmentSet").ToList())
+            {
+                set.Remove();
+            }
+            if (!equipments.Elements().Any())
+            {
+                equipments.Remove();
+            }
+            IsModified = true;
+            return;
+        }
+
+        // Write combat (SetNestedValue creates <Equipments> and the first
+        // <EquipmentSet> when they don't exist yet).
+        SetNestedValue("Equipments/EquipmentSet[1]/@id", combatId);
+
+        var container = OriginalElement.Element("Equipments");
+        if (container == null) return;
+
+        var civilian = container.Elements("EquipmentSet")
+            .FirstOrDefault(e => e.Attribute("equipmentType")?.Value == "Civilian");
+
+        if (string.IsNullOrEmpty(civilianId))
+        {
+            civilian?.Remove();
+        }
+        else if (civilian == null)
+        {
+            container.Add(new XElement("EquipmentSet",
+                new XAttribute("id", civilianId),
+                new XAttribute("equipmentType", "Civilian")));
+        }
+        else
+        {
+            civilian.SetAttributeValue("id", civilianId);
+        }
+
+        IsModified = true;
+    }
+
+    /// <summary>
+    /// Writes the combat equipment roster id. If the civilian variant was
+    /// previously mirroring combat (or missing), it is updated to match the new
+    /// value; if the civilian variant had been explicitly set to something
+    /// different, it is left alone so inline edits don't clobber a divergence
+    /// the user established through the dedicated picker.
+    /// </summary>
+    public void SetEquipmentRosterWithCivilianPair(string? equipmentId)
+    {
+        var equipments = OriginalElement.Element("Equipments");
+        var currentCombat = equipments?.Elements("EquipmentSet")
+            .FirstOrDefault(e => e.Attribute("equipmentType")?.Value != "Civilian")
+            ?.Attribute("id")?.Value;
+        var currentCivilian = equipments?.Elements("EquipmentSet")
+            .FirstOrDefault(e => e.Attribute("equipmentType")?.Value == "Civilian")
+            ?.Attribute("id")?.Value;
+
+        bool wasMirrored = string.IsNullOrEmpty(currentCivilian)
+            || string.Equals(currentCivilian, currentCombat, StringComparison.Ordinal);
+
+        if (wasMirrored)
+        {
+            SetEquipmentRosterPair(equipmentId, equipmentId);
+        }
+        else
+        {
+            SetEquipmentRosterPair(equipmentId, currentCivilian);
+        }
     }
 
     /// <summary>
@@ -446,7 +573,13 @@ public class XmlEntry
                 }
                 else if (int.TryParse(bracketContent, out var index))
                 {
-                    // Numeric index - must exist, can't create
+                    // Numeric index - create elements if needed to reach index
+                    var existingCount = current.Elements(elementName).Count();
+                    while (existingCount < index)
+                    {
+                        current.Add(new XElement(elementName));
+                        existingCount++;
+                    }
                     current = current.Elements(elementName).ElementAtOrDefault(index - 1);
                 }
                 else

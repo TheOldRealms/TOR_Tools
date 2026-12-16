@@ -4,6 +4,7 @@
   "description": "Culture definitions with troop references, NPCs, equipment rosters, and naming conventions.",
   "rootElement": "SPCultures",
   "entryElement": "Culture",
+  "compactFormat": false,
   "fields": {
     "id": {
       "displayName": "ID",
@@ -15,7 +16,7 @@
     },
     "name": {
       "displayName": "Name",
-      "description": "Display name with localization key.",
+      "description": "Display name shown in-game. Localization key is preserved automatically when editing.",
       "type": "string",
       "required": true,
       "order": 2,

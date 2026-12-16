@@ -42,7 +42,7 @@
     },
     "name": {
       "displayName": "Name",
-      "description": "Display name with localization key.",
+      "description": "Display name shown in-game. Localization key is preserved automatically when editing.",
       "type": "string",
       "required": true,
       "order": 2,
@@ -86,6 +86,7 @@
       "displayName": "Occupation",
       "description": "Character occupation type.",
       "type": "enum",
+      "required": true,
       "order": 6,
       "width": 100,
       "enumValues": [
@@ -162,10 +163,17 @@
     },
     "race": {
       "displayName": "Race",
-      "description": "Character race override.",
-      "type": "string",
+      "description": "Character race override (e.g., human, dwarf, orc).",
+      "type": "crossReference",
+      "renderAs": "dropdown",
       "order": 12,
-      "width": 80
+      "width": 100,
+      "crossReference": {
+        "targetFile": "tor_races.xml",
+        "targetKeyField": "id",
+        "targetDisplayField": "displayName",
+        "singleValue": true
+      }
     },
     "skill_template": {
       "displayName": "Skill Template",
@@ -191,6 +199,7 @@
       "width": 200,
       "nested": true,
       "nestedPath": "Equipments/EquipmentSet[1]/@id",
+      "pairedCivilianVariant": true,
       "crossReference": {
         "targetFile": "tor_equipment_sets.xml",
         "targetKeyField": "id",
@@ -336,6 +345,20 @@
         "targetFile": "tor_abilitytemplates.xml",
         "targetKeyField": "StringID",
         "localKeyField": "id"
+      }
+    },
+    "ext_AdditionalHealth": {
+      "displayName": "Add. HP",
+      "description": "Flat bonus hit points added to base health (from tor_extendedunitproperties.xml).",
+      "type": "crossReference",
+      "order": 42,
+      "width": 70,
+      "crossReference": {
+        "sourceFile": "tor_extendedunitproperties.xml",
+        "sourceKeyField": "id",
+        "sourceValuePath": "AdditionalHealth",
+        "localKeyField": "id",
+        "valueType": "int"
       }
     }
   }

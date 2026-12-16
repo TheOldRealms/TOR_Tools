@@ -25,6 +25,10 @@
     </Window.KeyBindings>
 
     <Window.DataTemplates>
+        <!-- EquipmentFileTabViewModel must come before FileTabViewModel (more specific first) -->
+        <DataTemplate DataType="vm:EquipmentFileTabViewModel">
+            <views:EquipmentFileTabView/>
+        </DataTemplate>
         <DataTemplate DataType="vm:FileTabViewModel">
             <views:FileTabView/>
         </DataTemplate>
@@ -59,6 +63,8 @@
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="_Workspace Settings" Command="{Binding OpenWorkspaceSettingsCommand}"/>
+                <Separator/>
+                <MenuItem Header="_TPAC Viewer…" Command="{Binding OpenTpacViewerCommand}"/>
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_About" Command="{Binding AboutCommand}"/>

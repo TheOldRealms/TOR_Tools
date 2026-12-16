@@ -8,6 +8,25 @@ namespace TORTools.Core.Services;
 public class FilePathResolver
 {
     private static string? _cachedDataDirectory;
+    private static string? _cachedModuleDirectory;
+
+    /// <summary>
+    /// Clears all cached paths. Call this when reloading to ensure fresh path resolution.
+    /// </summary>
+    public static void ClearCache()
+    {
+        _cachedDataDirectory = null;
+        _cachedModuleDirectory = null;
+    }
+
+    /// <summary>
+    /// Overrides the data directory. Intended for integration tests so they don't fall
+    /// back to the real repo's data folder via the walk-up heuristic. Pass null to clear.
+    /// </summary>
+    public static void OverrideDataDirectoryForTesting(string? path)
+    {
+        _cachedDataDirectory = path;
+    }
 
     /// <summary>
     /// Gets the path to the tool's data directory.
@@ -76,6 +95,39 @@ public class FilePathResolver
     }
 
     /// <summary>
+    /// Gets the module root directory (TORTools or TOR_Tools).
+    /// Works regardless of folder name by walking up from app location.
+    /// </summary>
+    public static string? GetModuleDirectory()
+    {
+        if (_cachedModuleDirectory != null)
+            return _cachedModuleDirectory;
+
+        var appDir = AppDomain.CurrentDomain.BaseDirectory;
+        var dir = new DirectoryInfo(appDir);
+
+        // Walk up to find module root (contains release/, src/, data/, or schemas/)
+        while (dir != null)
+        {
+            // Check for markers that indicate module root
+            var hasRelease = Directory.Exists(Path.Combine(dir.FullName, "release"));
+            var hasSrc = Directory.Exists(Path.Combine(dir.FullName, "src"));
+            var hasData = Directory.Exists(Path.Combine(dir.FullName, "data"));
+            var hasSchemas = Directory.Exists(Path.Combine(dir.FullName, "schemas"));
+
+            if (hasRelease || hasSrc || hasData || hasSchemas)
+            {
+                _cachedModuleDirectory = dir.FullName;
+                return _cachedModuleDirectory;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Finds a source file by searching in the base directory and parent directories.
     /// Search order:
     /// 1. TORTools/data (tool-specific data files - highest priority)
@@ -85,14 +137,14 @@ public class FilePathResolver
     /// </summary>
     public string? FindSourceFile(string baseDir, string fileName)
     {
-        Console.WriteLine($"[FindSourceFile] Looking for {fileName} from base {baseDir}");
+        Console.Error.WriteLine($"[FindSourceFile] Looking for {fileName} from base {baseDir}");
 
         // FIRST: Check TORTools/data for tool-specific data files (highest priority)
         // This allows tool-specific files like tor_attributes.xml to live in TORTools
         var torToolsDataPath = FindTorToolsDataPath(baseDir, fileName);
         if (torToolsDataPath != null)
         {
-            Console.WriteLine($"[FindSourceFile] Found in TORTools/data: {torToolsDataPath}");
+            Console.Error.WriteLine($"[FindSourceFile] Found in TORTools/data: {torToolsDataPath}");
             return torToolsDataPath;
         }
 
@@ -100,7 +152,7 @@ public class FilePathResolver
         var path = Path.Combine(baseDir, fileName);
         if (File.Exists(path))
         {
-            Console.WriteLine($"[FindSourceFile] Found at: {path}");
+            Console.Error.WriteLine($"[FindSourceFile] Found at: {path}");
             return path;
         }
 
@@ -108,7 +160,7 @@ public class FilePathResolver
         path = Path.Combine(baseDir, "tor_custom_xmls", fileName);
         if (File.Exists(path))
         {
-            Console.WriteLine($"[FindSourceFile] Found at: {path}");
+            Console.Error.WriteLine($"[FindSourceFile] Found at: {path}");
             return path;
         }
 
@@ -126,10 +178,10 @@ public class FilePathResolver
             {
                 // Check TOR_Core/ModuleData/tor_custom_xmls
                 var torCorePath = Path.Combine(parent, "TOR_Core", "ModuleData", "tor_custom_xmls", fileName);
-                Console.WriteLine($"[FindSourceFile] Checking TOR_Core path: {torCorePath}");
+                Console.Error.WriteLine($"[FindSourceFile] Checking TOR_Core path: {torCorePath}");
                 if (File.Exists(torCorePath))
                 {
-                    Console.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
+                    Console.Error.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
                     return torCorePath;
                 }
 
@@ -137,7 +189,7 @@ public class FilePathResolver
                 torCorePath = Path.Combine(parent, "TOR_Core", "ModuleData", fileName);
                 if (File.Exists(torCorePath))
                 {
-                    Console.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
+                    Console.Error.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
                     return torCorePath;
                 }
                 break;
@@ -145,13 +197,13 @@ public class FilePathResolver
             current = parent;
         }
 
-        Console.WriteLine($"[FindSourceFile] Not found: {fileName}");
+        Console.Error.WriteLine($"[FindSourceFile] Not found: {fileName}");
         return null;
     }
 
     /// <summary>
-    /// Helper to find TORTools/data path for tool-specific data files.
-    /// Walks up from baseDir to find Modules directory, then checks TORTools/data.
+    /// Helper to find data files relative to the app's location.
+    /// Works regardless of folder name - just uses ../data/ from the exe.
     /// </summary>
     public string? FindTorToolsDataPath(string baseDir, string fileName)
     {

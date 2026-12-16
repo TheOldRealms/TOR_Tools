@@ -22,7 +22,14 @@ public partial class MainWindow : Window
         if (DataContext is MainWindowViewModel vm)
         {
             vm.FocusSearchRequested += OnFocusSearchRequested;
+            vm.OpenTpacViewerRequested += OnOpenTpacViewerRequested;
         }
+    }
+
+    private void OnOpenTpacViewerRequested(object? sender, EventArgs e)
+    {
+        var win = new TpacViewerWindow { DataContext = new TpacViewerWindowViewModel() };
+        win.Show(this);
     }
 
     private void OnFocusSearchRequested(object? sender, EventArgs e)

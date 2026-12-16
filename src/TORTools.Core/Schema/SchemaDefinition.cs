@@ -288,6 +288,15 @@ public class FieldDefinition
     public string? NestedPath { get; set; }
 
     /// <summary>
+    /// When set on an equipment-set reference field (nestedPath targets
+    /// Equipments/EquipmentSet[1]/@id), writing the field also mirrors the
+    /// value into a sibling &lt;EquipmentSet id="..." equipmentType="Civilian"/&gt;
+    /// so Bannerlord has both a battle and a civilian loadout to pick from.
+    /// </summary>
+    [JsonPropertyName("pairedCivilianVariant")]
+    public bool PairedCivilianVariant { get; set; }
+
+    /// <summary>
     /// Prefix to strip from values for display (e.g., "NPCCharacter." for upgrade targets).
     /// </summary>
     [JsonPropertyName("prefixToStrip")]
@@ -332,6 +341,20 @@ public class FieldDefinition
     /// </summary>
     [JsonPropertyName("actionType")]
     public string? ActionType { get; set; }
+
+    /// <summary>
+    /// For "localizationId" type: the attribute name to extract the localization key from.
+    /// Defaults to "name" if not specified.
+    /// </summary>
+    [JsonPropertyName("sourceAttribute")]
+    public string? SourceAttribute { get; set; }
+
+    /// <summary>
+    /// For "localizationId" type: if true, uses the ability pattern ({lowercase_id}_label_str)
+    /// instead of the standard pattern (str_{id}).
+    /// </summary>
+    [JsonPropertyName("abilityPattern")]
+    public bool AbilityPattern { get; set; }
 }
 
 /// <summary>
@@ -462,6 +485,12 @@ public class EnumValue
     /// </summary>
     [JsonPropertyName("description")]
     public string? Description { get; set; }
+
+    /// <summary>
+    /// Icon name for this value (e.g., "prestige_icon_45" for resource icons).
+    /// </summary>
+    [JsonPropertyName("icon")]
+    public string? Icon { get; set; }
 }
 
 /// <summary>

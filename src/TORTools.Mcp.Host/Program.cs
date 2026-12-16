@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
 using TORTools.Core.Configuration;
 using TORTools.Core.DocumentStore;
@@ -33,6 +34,10 @@ if (options.Verbose)
 
 var builder = Host.CreateApplicationBuilder(args);
 
+// MCP stdio transport: stdout is reserved for JSON-RPC frames. Any stray stdout write
+// (default console logger, Console.WriteLine from services) breaks the handshake.
+builder.Logging.ClearProviders();
+
 // Register core services
 builder.Services.AddSingleton<IXmlDocumentService, XmlDocumentService>();
 builder.Services.AddSingleton<IWorkspaceService, WorkspaceService>();
@@ -59,7 +64,10 @@ builder.Services.AddMcpServer(mcp =>
 .WithTools<QueryTools>()
 .WithTools<CompareTools>()
 .WithTools<StringsTools>()
-.WithTools<TranslationTools>();
+.WithTools<TranslationTools>()
+.WithTools<SettlementsTools>()
+.WithTools<SpritePackTools>()
+.WithTools<TpacExtractTools>();
 
 var app = builder.Build();
 

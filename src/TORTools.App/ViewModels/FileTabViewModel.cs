@@ -30,7 +30,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Convenience accessor for the file edit context.
     /// </summary>
-    private FileEditContext Context => _fileEditManager.Context;
+    protected FileEditContext Context => _fileEditManager.Context;
 
     /// <summary>
     /// Cross-reference data loaded from other XML files (local to ViewModel, not in Context).
@@ -73,12 +73,26 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     public event EventHandler? CellRefreshRequested;
 
     /// <summary>
+    /// Event raised when columns need to be regenerated (e.g., after reload).
+    /// Subscribe to this in views to reset column generation state.
+    /// </summary>
+    public event EventHandler? ColumnsInvalidated;
+
+    /// <summary>
     /// Triggers a refresh of all cell content and styling.
     /// Call this after any operation that changes data or state (save, undo, redo, etc.).
     /// </summary>
     public void RequestCellRefresh()
     {
         CellRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Triggers column regeneration in subscribed views.
+    /// </summary>
+    public void InvalidateColumns()
+    {
+        ColumnsInvalidated?.Invoke(this, EventArgs.Empty);
     }
 
     [ObservableProperty]
@@ -95,6 +109,9 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _hasError;
+
+    [ObservableProperty]
+    private bool _isLoading;
 
     /// <summary>
     /// Observable rows for DataGrid binding - now accessed through Context.
@@ -116,6 +133,36 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty]
     private int _selectedIndex = -1;
+
+    /// <summary>
+    /// The currently selected column name (for cell-level selection).
+    /// When null, the entire row is selected. When set, only the specific cell is selected.
+    /// </summary>
+    [ObservableProperty]
+    private string? _selectedColumn;
+
+    /// <summary>
+    /// Event raised when a cell is selected (for visual highlighting).
+    /// </summary>
+    public event EventHandler<CellSelectionEventArgs>? CellSelected;
+
+    /// <summary>
+    /// Selects a specific cell.
+    /// </summary>
+    public void SelectCell(int rowIndex, string? columnName)
+    {
+        SelectedIndex = rowIndex;
+        SelectedColumn = columnName;
+        CellSelected?.Invoke(this, new CellSelectionEventArgs(rowIndex, columnName));
+    }
+
+    /// <summary>
+    /// Selects an entire row (clears column selection).
+    /// </summary>
+    public void SelectRow(int rowIndex)
+    {
+        SelectCell(rowIndex, null);
+    }
 
     /// <summary>
     /// Whether ID editing is locked for all rows (default false - disabled for now to allow renaming).
@@ -473,97 +520,23 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void LoadCrossReferences()
     {
-        if (Schema == null) return;
+        var result = _crossRefService.LoadAllCrossReferences(FilePath, Schema, _filePathResolver);
 
-        var baseDir = Path.GetDirectoryName(FilePath);
-        if (string.IsNullOrEmpty(baseDir)) return;
+        // Copy results to local storage and context
+        foreach (var kvp in result.CrossRefData)
+            _crossRefData[kvp.Key] = kvp.Value;
 
-        // Find all fields with crossReference configuration
-        foreach (var kvp in Schema.Fields)
-        {
-            var fieldName = kvp.Key;
-            var fieldDef = kvp.Value;
+        foreach (var kvp in result.SourcePaths)
+            _crossRefSourcePaths[kvp.Key] = kvp.Value;
 
-            if (fieldDef.CrossReference != null)
-            {
-                var config = fieldDef.CrossReference;
+        foreach (var kvp in result.AvailableIds)
+            Context.AvailableIds[kvp.Key] = kvp.Value;
 
-                // Check if this is a "direct" cross-reference (value stored on entry, no source file)
-                // vs "indirect" cross-reference (values in a separate mapping file)
-                if (string.IsNullOrEmpty(config.SourceFile))
-                {
-                    // Direct cross-reference: load available IDs from target file for validation/autocomplete
-                    var targetFilePath = _filePathResolver.FindSourceFile(baseDir, config.TargetFile);
-                    if (targetFilePath != null && !string.IsNullOrEmpty(config.TargetKeyField))
-                    {
-                        var availableIds = _crossRefService.LoadTargetKeys(targetFilePath, config.TargetKeyField);
-                        Context.AvailableIds[fieldName] = availableIds;
-                        Console.WriteLine($"[CrossRef] Loaded {availableIds.Count} available IDs for direct crossref {fieldName} from {config.TargetFile}");
+        foreach (var kvp in result.DisplayNames)
+            Context.CrossRefDisplayNames[kvp.Key] = kvp.Value;
 
-                        // Load display names if configured
-                        if (!string.IsNullOrEmpty(config.TargetDisplayField))
-                        {
-                            var displayNames = _crossRefService.LoadTargetDisplayNames(targetFilePath, config.TargetKeyField, config.TargetDisplayField);
-                            if (displayNames.Count > 0)
-                            {
-                                Context.CrossRefDisplayNames[fieldName] = displayNames;
-                                Console.WriteLine($"[CrossRef] Loaded {displayNames.Count} display names for {fieldName}");
-                            }
-                        }
-                    }
-                    else
-                    {
-                        Console.WriteLine($"[CrossRef] Target file not found for direct crossref: {config.TargetFile}");
-                    }
-                }
-                else
-                {
-                    // Indirect cross-reference: load from mapping file
-                    var sourceFilePath = _filePathResolver.FindSourceFile(baseDir, config.SourceFile);
-                    if (sourceFilePath != null)
-                    {
-                        Dictionary<string, List<string>> crossRefData;
-
-                        if (fieldDef.Type == "reverseCrossReference")
-                        {
-                            // Reverse lookup: trait ID -> list of item IDs that use it
-                            crossRefData = _crossRefService.LoadReverseCrossReferences(sourceFilePath, config);
-                            Console.WriteLine($"[CrossRef] Loaded {crossRefData.Count} reverse references for {fieldName} from {config.SourceFile}");
-                        }
-                        else
-                        {
-                            // Forward lookup: item ID -> list of trait IDs
-                            crossRefData = _crossRefService.LoadCrossReferences(sourceFilePath, config);
-                            Console.WriteLine($"[CrossRef] Loaded {crossRefData.Count} references for {fieldName} from {config.SourceFile}");
-
-                            // For editable cross-references, load available target IDs for autocomplete
-                            var targetFilePath = _filePathResolver.FindSourceFile(baseDir, config.TargetFile);
-                            if (targetFilePath != null && !string.IsNullOrEmpty(config.TargetKeyField))
-                            {
-                                var availableIds = _crossRefService.LoadTargetKeys(targetFilePath, config.TargetKeyField);
-                                Context.AvailableIds[fieldName] = availableIds;
-                                Console.WriteLine($"[CrossRef] Loaded {availableIds.Count} available IDs for {fieldName} autocomplete");
-
-                                // Also load descriptions from the target file if available
-                                var descriptions = _crossRefService.LoadTargetDescriptions(targetFilePath, config.TargetKeyField);
-                                if (descriptions.Count > 0)
-                                {
-                                    Context.CrossRefDescriptions[fieldName] = descriptions;
-                                    Console.WriteLine($"[CrossRef] Loaded {descriptions.Count} descriptions for {fieldName}");
-                                }
-                            }
-                        }
-
-                        _crossRefData[fieldName] = crossRefData;
-                        _crossRefSourcePaths[fieldName] = sourceFilePath;
-                    }
-                    else
-                    {
-                        Console.WriteLine($"[CrossRef] Source file not found: {config.SourceFile}");
-                    }
-                }
-            }
-        }
+        foreach (var kvp in result.Descriptions)
+            Context.CrossRefDescriptions[kvp.Key] = kvp.Value;
     }
 
     /// <summary>
@@ -573,18 +546,31 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void RefreshCrossReferences()
     {
-        // Clear the CrossReferenceService cache so it reloads from disk
-        _crossRefService.ClearCache();
-
-        // Clear existing cross-reference data
+        // Clear existing data
         Context.AvailableIds.Clear();
         Context.CrossRefDisplayNames.Clear();
         Context.CrossRefDescriptions.Clear();
         _crossRefData.Clear();
         _crossRefSourcePaths.Clear();
 
-        // Reload from disk
-        LoadCrossReferences();
+        // Use service to refresh (clears cache and reloads)
+        var result = _crossRefService.RefreshAllCrossReferences(FilePath, Schema, _filePathResolver);
+
+        // Copy results
+        foreach (var kvp in result.CrossRefData)
+            _crossRefData[kvp.Key] = kvp.Value;
+
+        foreach (var kvp in result.SourcePaths)
+            _crossRefSourcePaths[kvp.Key] = kvp.Value;
+
+        foreach (var kvp in result.AvailableIds)
+            Context.AvailableIds[kvp.Key] = kvp.Value;
+
+        foreach (var kvp in result.DisplayNames)
+            Context.CrossRefDisplayNames[kvp.Key] = kvp.Value;
+
+        foreach (var kvp in result.Descriptions)
+            Context.CrossRefDescriptions[kvp.Key] = kvp.Value;
 
         Console.WriteLine($"[CrossRef] Refreshed cross-references for {Title}");
     }
@@ -594,36 +580,14 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void LoadTupleListData()
     {
-        if (Schema == null) return;
+        var result = _tupleListService.LoadAllTupleData(FilePath, Schema, _filePathResolver);
 
-        var baseDir = Path.GetDirectoryName(FilePath);
-        if (string.IsNullOrEmpty(baseDir)) return;
+        // Copy results to local storage
+        foreach (var kvp in result.TupleData)
+            _tupleListData[kvp.Key] = kvp.Value;
 
-        // Find all fields with tupleList configuration
-        foreach (var kvp in Schema.Fields)
-        {
-            var fieldName = kvp.Key;
-            var fieldDef = kvp.Value;
-
-            if (fieldDef.TupleList != null)
-            {
-                var config = fieldDef.TupleList;
-
-                // Find the source file
-                var sourceFilePath = _filePathResolver.FindSourceFile(baseDir, config.SourceFile);
-                if (sourceFilePath != null)
-                {
-                    var tupleData = _tupleListService.LoadTupleData(sourceFilePath, config);
-                    _tupleListData[fieldName] = tupleData;
-                    _tupleListSourcePaths[fieldName] = sourceFilePath;
-                    Console.WriteLine($"[TupleList] Loaded {tupleData.Count} entries for {fieldName} from {config.SourceFile}");
-                }
-                else
-                {
-                    Console.WriteLine($"[TupleList] Source file not found: {config.SourceFile}");
-                }
-            }
-        }
+        foreach (var kvp in result.SourcePaths)
+            _tupleListSourcePaths[kvp.Key] = kvp.Value;
     }
 
     /// <summary>
@@ -714,8 +678,23 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
         if (!_crossRefSourcePaths.TryGetValue(fieldName, out var sourceFilePath))
         {
-            Console.WriteLine($"[CrossRef] No source file path cached for field: {fieldName}");
-            return false;
+            // Try to find the source file dynamically if not cached
+            var baseDir = Path.GetDirectoryName(FilePath);
+            if (!string.IsNullOrEmpty(baseDir) && !string.IsNullOrEmpty(fieldDef.CrossReference.SourceFile))
+            {
+                sourceFilePath = _filePathResolver.FindSourceFile(baseDir, fieldDef.CrossReference.SourceFile);
+                if (sourceFilePath != null)
+                {
+                    _crossRefSourcePaths[fieldName] = sourceFilePath;
+                    Console.WriteLine($"[CrossRef] Dynamically resolved source file for {fieldName}: {sourceFilePath}");
+                }
+            }
+
+            if (sourceFilePath == null)
+            {
+                Console.WriteLine($"[CrossRef] No source file path cached or found for field: {fieldName}");
+                return false;
+            }
         }
 
         // Parse the comma-separated values
@@ -739,6 +718,12 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         if (success)
         {
             // Update the in-memory cache
+            // Ensure the field entry exists in the cache
+            if (!_crossRefData.ContainsKey(fieldName))
+            {
+                _crossRefData[fieldName] = new Dictionary<string, List<string>>();
+            }
+
             if (valueList.Count > 0)
             {
                 _crossRefData[fieldName][localKey] = valueList;
@@ -942,10 +927,19 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void ReloadFile()
     {
+        // Clear all caches to force fresh reload
+        _crossRefData.Clear();
+        _crossRefSourcePaths.Clear();
+        _crossRefService.ClearCache();
+        FilePathResolver.ClearCache();
+
         LoadFile();
         _undoRedoService.Clear();
         Context.HasUnsavedChanges = false;
         HasUnsavedChanges = false;
+
+        // Force column regeneration and UI refresh
+        InvalidateColumns();
         OnPropertyChanged(nameof(Rows));
     }
 
@@ -1103,18 +1097,13 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void OnCellValueChanged(object? sender, CellValueChangedEventArgs e)
+    /// <summary>
+    /// Handles cell value changes. Override in subclasses for custom behavior.
+    /// </summary>
+    protected virtual void OnCellValueChanged(object? sender, CellValueChangedEventArgs e)
     {
         if (sender is not EntryRowViewModel rowVm) return;
         if (Context.Document == null) return;
-
-        // Handle equipment set variations specially
-        if (rowVm.IsEquipmentSetVariation)
-        {
-            HandleEquipmentSetCellChange(rowVm, e);
-            MarkAsModified();
-            return;
-        }
 
         // Check if this is a nested field
         var fieldDef = GetFieldDefinition(e.ColumnName);
@@ -1138,6 +1127,25 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
+    /// Protected handler wrapper for subclasses to subscribe to cell changes.
+    /// </summary>
+    protected void OnCellValueChangedHandler(object? sender, CellValueChangedEventArgs e)
+    {
+        OnCellValueChanged(sender, e);
+    }
+
+    /// <summary>
+    /// Virtual method for handling special row deletion logic.
+    /// Override in subclasses for custom behavior (e.g., equipment set variations).
+    /// </summary>
+    /// <returns>True if the deletion was handled, false to use default deletion logic.</returns>
+    protected virtual bool HandleRowDeletion(EntryRowViewModel rowToDelete)
+    {
+        // Base implementation does nothing - override in subclasses
+        return false;
+    }
+
+    /// <summary>
     /// Syncs a cell value change to the underlying XmlEntry.
     /// This is needed because AlreadyExecutedCommand skips Execute() on first call,
     /// so we must manually update the XmlEntry when the UI changes a value.
@@ -1147,7 +1155,15 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         // Handle nested fields
         if (!string.IsNullOrEmpty(nestedPath))
         {
-            rowVm.XmlEntry.SetNestedValue(nestedPath, value);
+            var fieldDefNested = GetFieldDefinition(columnName);
+            if (fieldDefNested?.PairedCivilianVariant == true)
+            {
+                rowVm.XmlEntry.SetEquipmentRosterWithCivilianPair(value);
+            }
+            else
+            {
+                rowVm.XmlEntry.SetNestedValue(nestedPath, value);
+            }
             return;
         }
 
@@ -1180,103 +1196,6 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         {
             var verify = rowVm.XmlEntry.GetAttributeValue(columnName);
             Console.WriteLine($"[SyncXmlEntry] Verify: {rowVm.XmlEntry.Id}.{columnName} = '{verify}'");
-        }
-    }
-
-    /// <summary>
-    /// Handles cell changes for equipment set variations.
-    /// Updates the nested XML structure accordingly.
-    /// </summary>
-    private void HandleEquipmentSetCellChange(EntryRowViewModel rowVm, CellValueChangedEventArgs e)
-    {
-        var variation = rowVm.VariationEntry;
-        var roster = rowVm.XmlEntry;
-        var columnName = e.ColumnName;
-        var newValue = e.NewValue;
-
-        // Equipment slot columns
-        var equipmentSlots = Schema?.EquipmentSlots?.Select(s => s.Slot).ToHashSet() ?? new HashSet<string>();
-
-        if (columnName == "id")
-        {
-            // Update roster-level id attribute
-            var oldId = roster.Id;
-            roster.SetAttributeValue("id", newValue);
-
-            // Update RosterId on all variation rows belonging to this roster
-            foreach (var row in Rows.Where(r => r.RosterId == oldId))
-            {
-                row.RosterId = newValue;
-            }
-            Console.WriteLine($"[EquipmentSet] Renamed roster from '{oldId}' to: {newValue}");
-        }
-        else if (columnName == "culture")
-        {
-            // Update roster-level culture attribute
-            roster.SetAttributeValue("culture", newValue);
-            Console.WriteLine($"[EquipmentSet] Updated roster culture to: {newValue}");
-        }
-        else if (columnName == "civilian" && variation != null)
-        {
-            // Update variation's civilian attribute
-            if (newValue == "true")
-            {
-                variation.OriginalElement.SetAttributeValue("civilian", "true");
-            }
-            else
-            {
-                // Remove the attribute if false (default)
-                variation.OriginalElement.SetAttributeValue("civilian", null);
-            }
-            Console.WriteLine($"[EquipmentSet] Updated civilian to: {newValue}");
-        }
-        else if (equipmentSlots.Contains(columnName) && variation != null)
-        {
-            // Update equipment slot
-            UpdateEquipmentSlot(variation, columnName, newValue);
-        }
-    }
-
-    /// <summary>
-    /// Updates an equipment slot in a variation element.
-    /// </summary>
-    private void UpdateEquipmentSlot(XmlEntry variation, string slotName, string? itemId)
-    {
-        var equipmentElementName = Schema?.EquipmentItemElement ?? "Equipment";
-
-        // Find existing equipment element for this slot
-        var existingEquip = variation.Children
-            .FirstOrDefault(c => c.ElementName == equipmentElementName &&
-                                 c.GetAttributeValue("slot") == slotName);
-
-        if (string.IsNullOrWhiteSpace(itemId))
-        {
-            // Remove the equipment element if value is cleared
-            if (existingEquip != null)
-            {
-                existingEquip.OriginalElement.Remove();
-                variation.Children.Remove(existingEquip);
-                Console.WriteLine($"[EquipmentSet] Removed {slotName}");
-            }
-        }
-        else
-        {
-            if (existingEquip != null)
-            {
-                // Update existing equipment element
-                existingEquip.SetAttributeValue("id", itemId);
-                Console.WriteLine($"[EquipmentSet] Updated {slotName} = {itemId}");
-            }
-            else
-            {
-                // Create new equipment element
-                var newElement = new XElement(equipmentElementName,
-                    new XAttribute("slot", slotName),
-                    new XAttribute("id", itemId));
-                variation.OriginalElement.Add(newElement);
-                variation.Children.Add(new XmlEntry(newElement));
-                Console.WriteLine($"[EquipmentSet] Added {slotName} = {itemId}");
-            }
         }
     }
 
@@ -1389,19 +1308,38 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     public void Reload()
     {
         Console.WriteLine($"[Reload] Reloading {FilePath}");
+        IsLoading = true;
 
-        // Clear undo/redo history since we're starting fresh
-        _undoRedoService.Clear();
+        try
+        {
+            // Clear undo/redo history since we're starting fresh
+            _undoRedoService.Clear();
 
-        // Clear the context
-        Context.Clear();
-        Context.FilePath = FilePath;
-        Context.Schema = Schema;
+            // Clear all caches to force fresh reload
+            _crossRefData.Clear();
+            _crossRefSourcePaths.Clear();
+            _crossRefService.ClearCache();
+            FilePathResolver.ClearCache();
 
-        // Reload the file (this also reloads merged data files)
-        LoadFile();
+            // Clear the context
+            Context.Clear();
+            Context.FilePath = FilePath;
+            Context.Schema = Schema;
 
-        Console.WriteLine($"[Reload] Reload complete, {Rows.Count} rows loaded");
+            // Reload the file (this also reloads merged data files)
+            LoadFile();
+
+            // Force column regeneration and UI refresh
+            InvalidateColumns();
+            OnPropertyChanged(nameof(Rows));
+            OnPropertyChanged(nameof(ColumnNames));
+
+            Console.WriteLine($"[Reload] Reload complete, {Rows.Count} rows loaded");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     private CancellationTokenSource? _validationDebounceToken;
@@ -1437,6 +1375,16 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// The row currently selected for copy.
     /// </summary>
     private EntryRowViewModel? _copiedRow;
+
+    /// <summary>
+    /// Stores a single copied cell value (for cell-level copy/paste).
+    /// </summary>
+    private string? _copiedCellValue;
+
+    /// <summary>
+    /// The column name of the copied cell (null = row mode, non-null = cell mode).
+    /// </summary>
+    private string? _copiedCellColumn;
 
     /// <summary>
     /// Adds a new row after the current selection.
@@ -1560,21 +1508,26 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void DeleteRow()
     {
-        if (Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
+        if (Context.Document == null || SelectedIndex < 0 || SelectedIndex >= DisplayRows.Count)
             return;
 
-        var indexToDelete = SelectedIndex;
-        var rowToDelete = Rows[indexToDelete];
+        // Get row from DisplayRows (works correctly whether filtered or not)
+        var rowToDelete = DisplayRows[SelectedIndex];
 
-        // Handle equipment set variations specially - call the public command
-        if (rowToDelete.IsEquipmentSetVariation && rowToDelete.VariationEntry != null)
+        // Handle special row deletion (virtual, overridden in EquipmentFileTabViewModel)
+        if (HandleRowDeletion(rowToDelete))
         {
-            DeleteSelectedVariation();
             return;
         }
 
-        // Check bounds for regular entries
-        if (indexToDelete >= XmlEntries.Count)
+        // Find actual indices in the source collections (different from SelectedIndex when filtered)
+        var actualRowIndex = Rows.IndexOf(rowToDelete);
+        if (actualRowIndex < 0)
+            return;
+
+        var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
+        var actualXmlIndex = xmlEntryCollection.IndexOf(rowToDelete.XmlEntry);
+        if (actualXmlIndex < 0 || actualXmlIndex >= xmlEntryCollection.Count)
             return;
 
         // Store the row for "removed entries" display (only if not a new entry)
@@ -1585,8 +1538,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
             Console.WriteLine($"[Removed] Stored removed entry: {rowToDelete["id"]} (total: {Context.RemovedEntries.Count})");
         }
 
-        var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
-        var entryToDelete = xmlEntryCollection[indexToDelete];
+        var entryToDelete = xmlEntryCollection[actualXmlIndex];
 
         // Remove from new entries tracking
         var entryId = entryToDelete.GetAttribute("id")?.DisplayValue ?? "";
@@ -1602,13 +1554,19 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         XmlEntries.Clear();
         XmlEntries.AddRange(xmlEntryCollection);
 
-        // Remove just this row from the UI (preserves scroll position)
-        Rows.RemoveAt(indexToDelete);
+        // Remove from the source Rows collection using actual index
+        Rows.RemoveAt(actualRowIndex);
 
         // Update row numbers for remaining rows
-        for (int i = indexToDelete; i < Rows.Count; i++)
+        for (int i = actualRowIndex; i < Rows.Count; i++)
         {
             Rows[i].RowNumber = i + 1;
+        }
+
+        // Also remove from FilteredRows if filtering is active
+        if (FilteredRows != null)
+        {
+            FilteredRows.Remove(rowToDelete);
         }
 
         // If ShowRemovedEntries is true, immediately re-insert at original position
@@ -1623,120 +1581,25 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Deletes the currently selected equipment set variation.
-    /// If this is the first variation (index 1) or last variation, deletes the entire roster instead.
-    /// </summary>
-    [RelayCommand]
-    public void DeleteSelectedVariation()
-    {
-        if (!HasNestedVariations || Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-            return;
-
-        var rowToDelete = Rows[SelectedIndex];
-        if (rowToDelete.VariationEntry == null)
-        {
-            Console.WriteLine("[DeleteVariation] No variation entry on selected row");
-            return;
-        }
-
-        var rosterEntry = rowToDelete.XmlEntry;
-        var variationEntry = rowToDelete.VariationEntry;
-        var rosterId = rowToDelete.RosterId;
-        var indexToDelete = SelectedIndex;
-
-        // Count how many variations this roster has
-        var variationsInRoster = Rows.Count(r => r.RosterId == rosterId && r.IsEquipmentSetVariation);
-
-        // If this is the first variation (shows roster ID, not └) or last variation, delete the entire roster
-        if (rowToDelete.IsFirstVariation || variationsInRoster <= 1)
-        {
-            Console.WriteLine($"[DeleteVariation] First/last variation in roster '{rosterId}', deleting entire roster");
-            DeleteSelectedRoster();
-            return;
-        }
-
-        // Delete just the variation
-        Console.WriteLine($"[DeleteVariation] Deleting variation {rowToDelete.VariationIndex} from roster '{rosterId}'");
-
-        var deleteCommand = new DeleteVariationCommand(Context.Document, rosterEntry, variationEntry);
-        _undoRedoService.Execute(deleteCommand);
-
-        // Remove the row from UI
-        Rows.RemoveAt(indexToDelete);
-
-        // Update variation indices for remaining rows in this roster
-        UpdateVariationIndicesForRoster(rosterId);
-
-        // Update row numbers
-        UpdateRowNumbers();
-
-        // Notify cells to refresh styling
-        RequestCellRefresh();
-        MarkAsModified();
-    }
-
-    /// <summary>
-    /// Deletes the entire roster (including all its variations).
-    /// </summary>
-    [RelayCommand]
-    public void DeleteSelectedRoster()
-    {
-        Console.WriteLine($"[DeleteRoster] Called! HasNestedVariations={HasNestedVariations}, Document={Context.Document != null}, SelectedIndex={SelectedIndex}, RowsCount={Rows.Count}");
-
-        if (!HasNestedVariations || Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-        {
-            Console.WriteLine($"[DeleteRoster] Early return due to precondition");
-            return;
-        }
-
-        var selectedRow = Rows[SelectedIndex];
-        var rosterEntry = selectedRow.XmlEntry;
-        var rosterId = selectedRow.RosterId;
-
-        Console.WriteLine($"[DeleteRoster] Deleting roster '{rosterId}' and all its variations");
-
-        // Find the roster index in XmlEntries
-        var rosterIndex = XmlEntries.IndexOf(rosterEntry);
-        if (rosterIndex < 0)
-        {
-            Console.WriteLine($"[DeleteRoster] Roster not found in XmlEntries");
-            return;
-        }
-
-        // Delete the roster from XML
-        var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
-        var command = new DeleteRowCommand(Context.Document, xmlEntryCollection, rosterEntry);
-        _undoRedoService.Execute(command);
-
-        // Sync collections
-        XmlEntries.Clear();
-        XmlEntries.AddRange(xmlEntryCollection);
-
-        // Remove all rows for this roster from UI
-        var rowsToRemove = Rows.Where(r => r.RosterId == rosterId).ToList();
-        foreach (var row in rowsToRemove)
-        {
-            Rows.Remove(row);
-        }
-
-        UpdateRowNumbers();
-        RequestCellRefresh();
-        MarkAsModified();
-    }
-
-    /// <summary>
     /// Duplicates the currently selected row.
-    /// For equipment sets, this is hidden - use DuplicateRoster or DuplicateVariation instead.
     /// </summary>
     [RelayCommand]
-    public void DuplicateRow()
+    public virtual void DuplicateRow()
     {
-        if (Context.Document == null || SelectedIndex < 0 || SelectedIndex >= XmlEntries.Count)
+        if (Context.Document == null || SelectedIndex < 0 || SelectedIndex >= DisplayRows.Count)
             return;
 
+        // Get row from DisplayRows (works correctly whether filtered or not)
+        var rowToDuplicate = DisplayRows[SelectedIndex];
+
+        // Find actual index in XmlEntries (different from SelectedIndex when filtered)
         var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
-        var entryToDuplicate = xmlEntryCollection[SelectedIndex];
-        var insertIndex = SelectedIndex + 1;
+        var actualXmlIndex = xmlEntryCollection.IndexOf(rowToDuplicate.XmlEntry);
+        if (actualXmlIndex < 0)
+            return;
+
+        var entryToDuplicate = xmlEntryCollection[actualXmlIndex];
+        var insertIndex = actualXmlIndex + 1;
 
         var command = new DuplicateRowCommand(Context.Document, xmlEntryCollection, entryToDuplicate);
         _undoRedoService.Execute(command);
@@ -1746,322 +1609,9 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Adds a new empty variation to the currently selected roster.
-    /// Only available for files with nested variations (equipment sets).
-    /// </summary>
-    [RelayCommand]
-    public void AddVariation()
-    {
-        if (!HasNestedVariations || Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-            return;
-
-        var selectedRow = Rows[SelectedIndex];
-        var rosterEntry = selectedRow.XmlEntry;
-        var variationElementName = Schema?.VariationElement ?? "EquipmentSet";
-
-        // Debug: Log which roster we're adding to
-        var rosterId = rosterEntry.Id ?? "(no id)";
-        var existingVariationCount = rosterEntry.OriginalElement.Elements(variationElementName).Count();
-        Console.WriteLine($"[AddVariation] Adding variation to roster '{rosterId}' (currently has {existingVariationCount} variations in XElement)");
-
-        var command = new AddVariationCommand(Context.Document, rosterEntry, variationElementName);
-        _undoRedoService.Execute(command);
-
-        if (command.AddedVariation != null)
-        {
-            // Debug: Verify the variation was added to the correct roster
-            var newVariationCount = rosterEntry.OriginalElement.Elements(variationElementName).Count();
-            Console.WriteLine($"[AddVariation] After add: roster '{rosterId}' now has {newVariationCount} variations in XElement");
-
-            // Create a new row for the variation
-            var newVariationIndex = rosterEntry.Children
-                .Count(c => c.ElementName == variationElementName &&
-                       c.GetAttributeValue("civilian")?.Equals("true", StringComparison.OrdinalIgnoreCase) != true);
-
-            var newRow = CreateVariationRow(rosterEntry, command.AddedVariation, newVariationIndex);
-
-            // Find the last row for this roster and insert after it
-            var lastRosterRowIndex = FindLastRowIndexForRoster(selectedRow.RosterId);
-            Rows.Insert(lastRosterRowIndex + 1, newRow);
-
-            // Update row numbers
-            UpdateRowNumbers();
-
-            SelectedIndex = lastRosterRowIndex + 1;
-            MarkAsModified();
-
-            Console.WriteLine($"[AddVariation] New row inserted at index {lastRosterRowIndex + 1}, variation index {newVariationIndex}");
-        }
-    }
-
-    /// <summary>
-    /// Duplicates the currently selected variation within the same roster.
-    /// Only available for files with nested variations (equipment sets).
-    /// </summary>
-    [RelayCommand]
-    public void DuplicateVariation()
-    {
-        if (!HasNestedVariations || Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-            return;
-
-        var selectedRow = Rows[SelectedIndex];
-        if (selectedRow.VariationEntry == null)
-            return;
-
-        var rosterEntry = selectedRow.XmlEntry;
-        var variationEntry = selectedRow.VariationEntry;
-        var variationElementName = Schema?.VariationElement ?? "EquipmentSet";
-
-        var command = new DuplicateVariationCommand(Context.Document, rosterEntry, variationEntry);
-        _undoRedoService.Execute(command);
-
-        if (command.DuplicatedVariation != null)
-        {
-            // Calculate the new variation index
-            var newVariationIndex = selectedRow.VariationIndex + 1;
-
-            var newRow = CreateVariationRow(rosterEntry, command.DuplicatedVariation, newVariationIndex);
-
-            // Copy equipment values from the source row
-            CopyEquipmentValues(selectedRow, newRow);
-
-            // Insert after the current row
-            Rows.Insert(SelectedIndex + 1, newRow);
-
-            // Update variation indices for all rows in this roster after the insertion
-            UpdateVariationIndicesForRoster(selectedRow.RosterId);
-
-            // Update row numbers
-            UpdateRowNumbers();
-
-            SelectedIndex = SelectedIndex + 1;
-            MarkAsModified();
-        }
-    }
-
-    /// <summary>
-    /// Duplicates the entire roster including all its variations.
-    /// Only available for files with nested variations (equipment sets).
-    /// </summary>
-    [RelayCommand]
-    public void DuplicateRoster()
-    {
-        if (!HasNestedVariations || Context.Document == null || SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-            return;
-
-        var selectedRow = Rows[SelectedIndex];
-        var rosterEntry = selectedRow.XmlEntry;
-
-        var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
-        var rosterIndex = xmlEntryCollection.IndexOf(rosterEntry);
-        if (rosterIndex < 0) return;
-
-        var command = new DuplicateRowCommand(Context.Document, xmlEntryCollection, rosterEntry);
-        _undoRedoService.Execute(command);
-
-        // Sync XmlEntries
-        XmlEntries.Clear();
-        foreach (var entry in xmlEntryCollection)
-        {
-            XmlEntries.Add(entry);
-        }
-
-        // Find the duplicated roster (it's inserted after the original)
-        var duplicatedRoster = xmlEntryCollection[rosterIndex + 1];
-        var variationElementName = Schema?.VariationElement ?? "EquipmentSet";
-
-        // Find the last row for the original roster
-        var lastRosterRowIndex = FindLastRowIndexForRoster(selectedRow.RosterId);
-
-        // Create rows for all variations in the duplicated roster
-        var variations = duplicatedRoster.Children
-            .Where(c => c.ElementName == variationElementName &&
-                   c.GetAttributeValue("civilian")?.Equals("true", StringComparison.OrdinalIgnoreCase) != true)
-            .ToList();
-
-        var insertIndex = lastRosterRowIndex + 1;
-        var variationIndex = 1;
-        foreach (var variation in variations)
-        {
-            var newRow = CreateVariationRow(duplicatedRoster, variation, variationIndex);
-            CopyRosterValuesFromEntry(duplicatedRoster, newRow);
-            CopyEquipmentValuesFromVariation(variation, newRow);
-            Rows.Insert(insertIndex, newRow);
-            insertIndex++;
-            variationIndex++;
-        }
-
-        // If roster has no variations, create an empty row
-        if (variations.Count == 0)
-        {
-            var emptyRow = CreateVariationRow(duplicatedRoster, null, 1);
-            CopyRosterValuesFromEntry(duplicatedRoster, emptyRow);
-            Rows.Insert(insertIndex, emptyRow);
-        }
-
-        UpdateRowNumbers();
-        SelectedIndex = lastRosterRowIndex + 1;
-        MarkAsModified();
-    }
-
-    /// <summary>
-    /// Adds a new empty roster with one empty variation.
-    /// Only available for files with nested variations (equipment sets).
-    /// </summary>
-    [RelayCommand]
-    public void AddRoster()
-    {
-        if (!HasNestedVariations || Context.Document == null)
-            return;
-
-        var xmlEntryCollection = new ObservableCollection<XmlEntry>(XmlEntries);
-
-        // Determine insert position - after the last row of current roster, or at the end
-        int xmlInsertIndex = xmlEntryCollection.Count;
-        int rowInsertIndex = Rows.Count;
-
-        if (SelectedIndex >= 0 && SelectedIndex < Rows.Count)
-        {
-            var selectedRow = Rows[SelectedIndex];
-            var rosterEntry = selectedRow.XmlEntry;
-            var rosterIndex = xmlEntryCollection.IndexOf(rosterEntry);
-            if (rosterIndex >= 0)
-            {
-                xmlInsertIndex = rosterIndex + 1;
-                rowInsertIndex = FindLastRowIndexForRoster(selectedRow.RosterId) + 1;
-            }
-        }
-
-        // Use AddRowCommand to create the new roster
-        var command = new AddRowCommand(Context.Document, xmlEntryCollection, xmlInsertIndex);
-        _undoRedoService.Execute(command);
-
-        // Sync XmlEntries
-        XmlEntries.Clear();
-        foreach (var entry in xmlEntryCollection)
-        {
-            XmlEntries.Add(entry);
-        }
-
-        // Get the newly created roster
-        var newRoster = xmlEntryCollection[xmlInsertIndex];
-        var variationElementName = Schema?.VariationElement ?? "EquipmentSet";
-
-        // Add one empty variation to the new roster
-        var addVariationCmd = new AddVariationCommand(Context.Document, newRoster, variationElementName);
-        _undoRedoService.Execute(addVariationCmd);
-
-        // Create row for the new roster with its variation
-        var newRow = CreateVariationRow(newRoster, addVariationCmd.AddedVariation, 1);
-        Rows.Insert(rowInsertIndex, newRow);
-
-        UpdateRowNumbers();
-        SelectedIndex = rowInsertIndex;
-        MarkAsModified();
-    }
-
-    /// <summary>
-    /// Creates a row for an equipment set variation.
-    /// </summary>
-    private EntryRowViewModel CreateVariationRow(XmlEntry roster, XmlEntry? variation, int variationIndex)
-    {
-        var row = new EntryRowViewModel(roster, ColumnNames.ToList(), null);
-        row.VariationEntry = variation;
-        row.VariationIndex = variationIndex;
-        row.RosterId = roster.Id;
-        row.IsNew = true;
-        row.IsIdLocked = false; // Equipment set roster IDs should be editable
-
-        // Set roster-level values
-        row.SetValueWithoutNotify("id", roster.Id ?? "");
-        row.SetValueWithoutNotify("culture", roster.GetAttributeValue("culture") ?? "");
-        row.SetValueWithoutNotify("_variation", variationIndex.ToString());
-
-        // Subscribe to cell changes
-        row.CellValueChanged += OnCellValueChanged;
-
-        return row;
-    }
-
-    /// <summary>
-    /// Copies equipment values from a source row to a target row.
-    /// </summary>
-    private void CopyEquipmentValues(EntryRowViewModel source, EntryRowViewModel target)
-    {
-        var equipmentSlots = Schema?.EquipmentSlots?.Select(s => s.Slot).ToHashSet() ?? new HashSet<string>();
-        foreach (var slot in equipmentSlots)
-        {
-            var value = source[slot];
-            if (!string.IsNullOrEmpty(value))
-            {
-                target.SetValueWithoutNotify(slot, value);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Copies roster-level values from an entry to a row.
-    /// </summary>
-    private void CopyRosterValuesFromEntry(XmlEntry roster, EntryRowViewModel row)
-    {
-        row.SetValueWithoutNotify("id", roster.Id ?? "");
-        row.SetValueWithoutNotify("culture", roster.GetAttributeValue("culture") ?? "");
-    }
-
-    /// <summary>
-    /// Copies equipment values from a variation entry to a row.
-    /// </summary>
-    private void CopyEquipmentValuesFromVariation(XmlEntry variation, EntryRowViewModel row)
-    {
-        var equipmentItemElementName = Schema?.EquipmentItemElement ?? "Equipment";
-        var equipmentSlots = Schema?.EquipmentSlots?.Select(s => s.Slot).ToHashSet() ?? new HashSet<string>();
-
-        foreach (var equipItem in variation.Children.Where(c => c.ElementName == equipmentItemElementName))
-        {
-            var slot = equipItem.GetAttributeValue("slot");
-            var itemId = equipItem.GetAttributeValue("id");
-            if (!string.IsNullOrEmpty(slot) && equipmentSlots.Contains(slot) && !string.IsNullOrEmpty(itemId))
-            {
-                row.SetValueWithoutNotify(slot, itemId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Finds the last row index for a given roster ID.
-    /// </summary>
-    private int FindLastRowIndexForRoster(string? rosterId)
-    {
-        if (string.IsNullOrEmpty(rosterId)) return Rows.Count - 1;
-
-        for (int i = Rows.Count - 1; i >= 0; i--)
-        {
-            if (Rows[i].RosterId == rosterId)
-                return i;
-        }
-        return Rows.Count - 1;
-    }
-
-    /// <summary>
-    /// Updates variation indices for all rows in a roster.
-    /// </summary>
-    private void UpdateVariationIndicesForRoster(string? rosterId)
-    {
-        if (string.IsNullOrEmpty(rosterId)) return;
-
-        var variationIndex = 1;
-        foreach (var row in Rows.Where(r => r.RosterId == rosterId))
-        {
-            row.VariationIndex = variationIndex;
-            row.SetValueWithoutNotify("_variation", variationIndex.ToString());
-            variationIndex++;
-        }
-    }
-
-    /// <summary>
     /// Updates row numbers for all rows after modifications.
     /// </summary>
-    private void UpdateRowNumbers()
+    protected void UpdateRowNumbers()
     {
         for (int i = 0; i < Rows.Count; i++)
         {
@@ -2093,49 +1643,117 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
         // Notify that copied row data is available
         OnPropertyChanged(nameof(HasCopiedRow));
+        OnPropertyChanged(nameof(HasCopiedData));
     }
 
     /// <summary>
-    /// Copies the currently selected row's data.
+    /// Copies the currently selected row's data, or just the selected cell if in cell mode.
     /// </summary>
     [RelayCommand]
     public void CopyRow()
     {
-        if (SelectedIndex < 0 || SelectedIndex >= Rows.Count)
+        if (SelectedIndex < 0 || SelectedIndex >= DisplayRows.Count)
             return;
 
-        SelectRowForCopy(Rows[SelectedIndex]);
+        var row = DisplayRows[SelectedIndex];
+
+        // Check if a single cell is selected (cell mode) vs entire row (row mode)
+        if (!string.IsNullOrEmpty(SelectedColumn))
+        {
+            // Cell mode: copy just this cell's value
+            _copiedCellColumn = SelectedColumn;
+            _copiedCellValue = row[SelectedColumn];
+            _copiedRowData = null; // Clear row data
+
+            // Clear previous row copy selection
+            if (_copiedRow != null)
+            {
+                _copiedRow.IsSelectedForCopy = false;
+                _copiedRow = null;
+            }
+
+            Console.WriteLine($"[Copy] Cell mode: {SelectedColumn} = {_copiedCellValue}");
+        }
+        else
+        {
+            // Row mode: copy entire row
+            _copiedCellColumn = null;
+            _copiedCellValue = null;
+            SelectRowForCopy(row);
+            Console.WriteLine($"[Copy] Row mode: {_copiedRowData?.Count} columns");
+        }
+
+        OnPropertyChanged(nameof(HasCopiedData));
     }
 
     /// <summary>
-    /// Pastes copied row data onto the currently selected row.
+    /// Pastes copied data onto the currently selected row or cell.
+    /// In cell mode: pastes to the selected cell only.
+    /// In row mode: pastes all columns from the copied row.
     /// </summary>
     [RelayCommand]
     public void PasteRow()
     {
-        if (_copiedRowData == null)
+        if (SelectedIndex < 0 || SelectedIndex >= DisplayRows.Count)
             return;
 
-        if (SelectedIndex < 0 || SelectedIndex >= Rows.Count)
-            return;
+        var targetRow = DisplayRows[SelectedIndex];
 
-        var targetRow = Rows[SelectedIndex];
-
-        foreach (var kvp in _copiedRowData)
+        // Check if we have cell data to paste
+        if (_copiedCellColumn != null && _copiedCellValue != null)
         {
-            // Skip ID for existing (non-new) entries
-            if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase) && !targetRow.IsNew)
-                continue;
+            // Cell mode: paste to the currently selected cell
+            var targetColumn = SelectedColumn ?? _copiedCellColumn;
 
-            // Set the value (this will trigger CellValueChanged for undo support)
-            targetRow[kvp.Key] = kvp.Value;
+            // Skip ID for existing (non-new) entries
+            if (targetColumn.Equals("id", StringComparison.OrdinalIgnoreCase) && !targetRow.IsNew)
+            {
+                Console.WriteLine($"[Paste] Skipped - cannot paste to ID column of existing entry");
+                return;
+            }
+
+            targetRow[targetColumn] = _copiedCellValue;
+            Console.WriteLine($"[Paste] Cell mode: {targetColumn} = {_copiedCellValue}");
+        }
+        else if (_copiedRowData != null)
+        {
+            // Row mode: paste all columns
+            foreach (var kvp in _copiedRowData)
+            {
+                // Skip ID for existing (non-new) entries
+                if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase) && !targetRow.IsNew)
+                    continue;
+
+                // Set the value (this will trigger CellValueChanged for undo support)
+                targetRow[kvp.Key] = kvp.Value;
+            }
+            Console.WriteLine($"[Paste] Row mode: {_copiedRowData.Count} columns");
+        }
+        else
+        {
+            // Nothing to paste
+            return;
         }
 
         // Force UI update by removing and re-adding the row at the same position
-        var index = SelectedIndex;
-        Rows.RemoveAt(index);
-        Rows.Insert(index, targetRow);
-        SelectedIndex = index;
+        // Find actual index in Rows (different from SelectedIndex when filtered)
+        var actualRowIndex = Rows.IndexOf(targetRow);
+        if (actualRowIndex >= 0)
+        {
+            Rows.RemoveAt(actualRowIndex);
+            Rows.Insert(actualRowIndex, targetRow);
+        }
+
+        // Also update FilteredRows if filtering is active
+        if (FilteredRows != null)
+        {
+            var filteredIndex = FilteredRows.IndexOf(targetRow);
+            if (filteredIndex >= 0)
+            {
+                FilteredRows.RemoveAt(filteredIndex);
+                FilteredRows.Insert(filteredIndex, targetRow);
+            }
+        }
 
         MarkAsModified();
     }
@@ -2144,6 +1762,11 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// Whether a row has been copied and is ready to paste.
     /// </summary>
     public bool HasCopiedRow => _copiedRowData != null;
+
+    /// <summary>
+    /// Whether any data (cell or row) has been copied and is ready to paste.
+    /// </summary>
+    public bool HasCopiedData => _copiedRowData != null || _copiedCellValue != null;
 
     /// <summary>
     /// Undoes the last operation.
@@ -2194,16 +1817,10 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Syncs the Rows collection with XmlEntries incrementally.
     /// Only adds/removes rows that changed, preserving scroll position.
+    /// Override in subclasses for specialized sync (e.g., equipment sets).
     /// </summary>
-    private void SyncRowsWithEntries()
+    protected virtual void SyncRowsWithEntries()
     {
-        // For equipment sets with nested variations, use specialized sync
-        if (HasNestedVariations)
-        {
-            SyncEquipmentSetRows();
-            return;
-        }
-
         // Build a set of current entry elements for fast lookup
         var entryElements = new HashSet<XElement>(XmlEntries.Select(e => e.OriginalElement));
 
@@ -2272,115 +1889,6 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         for (int i = 0; i < Rows.Count; i++)
         {
             Rows[i].RowNumber = i + 1;
-        }
-
-        RequestCellRefresh();
-    }
-
-    /// <summary>
-    /// Syncs rows for equipment sets with nested variations.
-    /// Handles add/remove of individual variations, not just entire rosters.
-    /// </summary>
-    private void SyncEquipmentSetRows()
-    {
-        var variationElementName = Schema?.VariationElement ?? "EquipmentSet";
-
-        // Build set of current variation elements from XML
-        var currentVariationElements = new HashSet<XElement>();
-        foreach (var roster in XmlEntries)
-        {
-            roster.RefreshChildren(); // Ensure children are up-to-date
-            foreach (var variation in roster.Children.Where(c => c.ElementName == variationElementName))
-            {
-                // Skip civilian variations
-                if (variation.GetAttributeValue("civilian")?.Equals("true", StringComparison.OrdinalIgnoreCase) == true)
-                    continue;
-                currentVariationElements.Add(variation.OriginalElement);
-            }
-        }
-
-        // Remove rows whose variations no longer exist
-        for (int i = Rows.Count - 1; i >= 0; i--)
-        {
-            var row = Rows[i];
-            if (row.IsRemoved) continue;
-
-            // Check if the variation element still exists
-            if (row.VariationEntry != null)
-            {
-                if (!currentVariationElements.Contains(row.VariationEntry.OriginalElement))
-                {
-                    Console.WriteLine($"[SyncEquipmentSetRows] Removing row for deleted variation in roster {row.RosterId}");
-                    Rows.RemoveAt(i);
-                }
-            }
-        }
-
-        // Build set of variation elements that have rows
-        var rowVariationElements = new HashSet<XElement>(
-            Rows.Where(r => !r.IsRemoved && r.VariationEntry != null)
-                .Select(r => r.VariationEntry!.OriginalElement));
-
-        // Add rows for variations that don't have rows yet
-        int insertIndex = 0;
-        foreach (var roster in XmlEntries)
-        {
-            var rosterId = roster.GetAttributeValue("id") ?? "";
-            var rosterCulture = roster.GetAttributeValue("culture") ?? "";
-
-            var variations = roster.Children
-                .Where(c => c.ElementName == variationElementName &&
-                       c.GetAttributeValue("civilian")?.Equals("true", StringComparison.OrdinalIgnoreCase) != true)
-                .ToList();
-
-            int variationIndex = 1;
-            foreach (var variation in variations)
-            {
-                if (!rowVariationElements.Contains(variation.OriginalElement))
-                {
-                    // Create new row for this variation
-                    Console.WriteLine($"[SyncEquipmentSetRows] Creating row for restored variation {variationIndex} in roster {rosterId}");
-                    var newRow = CreateVariationRow(roster, variation, variationIndex);
-
-                    // Populate equipment values from the variation XML
-                    CopyEquipmentValuesFromVariation(variation, newRow);
-
-                    // Find correct insert position (after other variations of this roster)
-                    var lastRosterRowIndex = FindLastRowIndexForRoster(rosterId);
-                    if (lastRosterRowIndex >= 0)
-                    {
-                        Rows.Insert(lastRosterRowIndex + 1, newRow);
-                    }
-                    else
-                    {
-                        // No rows for this roster yet, insert at current position
-                        Rows.Insert(Math.Min(insertIndex, Rows.Count), newRow);
-                    }
-                }
-                variationIndex++;
-                insertIndex++;
-            }
-        }
-
-        // Update row numbers and variation indices
-        int rowNum = 1;
-        string? currentRosterId = null;
-        int currentVariationIndex = 0;
-
-        for (int i = 0; i < Rows.Count; i++)
-        {
-            var row = Rows[i];
-            row.RowNumber = rowNum++;
-
-            // Update variation indices within each roster
-            if (row.RosterId != currentRosterId)
-            {
-                currentRosterId = row.RosterId;
-                currentVariationIndex = 1;
-            }
-            row.VariationIndex = currentVariationIndex;
-            row.SetValueWithoutNotify("_variation", currentVariationIndex.ToString());
-            currentVariationIndex++;
         }
 
         RequestCellRefresh();
@@ -2573,5 +2081,32 @@ public class CrossReferenceNavigationEventArgs : EventArgs
         TargetFiles = targetFiles.ToList();
         TargetKeyField = targetKeyField;
         TargetValue = targetValue;
+    }
+}
+
+/// <summary>
+/// Event args for cell selection changes.
+/// </summary>
+public class CellSelectionEventArgs : EventArgs
+{
+    /// <summary>
+    /// The selected row index (-1 if no selection).
+    /// </summary>
+    public int RowIndex { get; }
+
+    /// <summary>
+    /// The selected column name (null if entire row is selected).
+    /// </summary>
+    public string? ColumnName { get; }
+
+    /// <summary>
+    /// Whether an entire row is selected (ColumnName is null).
+    /// </summary>
+    public bool IsRowSelection => ColumnName == null;
+
+    public CellSelectionEventArgs(int rowIndex, string? columnName)
+    {
+        RowIndex = rowIndex;
+        ColumnName = columnName;
     }
 }

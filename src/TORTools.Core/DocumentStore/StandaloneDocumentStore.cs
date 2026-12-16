@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using TORTools.Core.Models;
 using TORTools.Core.Schema;
 using TORTools.Core.Services;
@@ -14,6 +15,8 @@ public class StandaloneDocumentStore : IDocumentStore
     private readonly IXmlDocumentService _xmlService;
     private readonly IWorkspaceService _workspaceService;
     private readonly ISchemaService _schemaService;
+    private readonly CrossReferenceService _crossRefService = new();
+    private readonly FilePathResolver _pathResolver = new();
 
     private WorkspaceConfig _workspaceConfig = new();
     private readonly Dictionary<string, XmlDocumentWrapper> _loadedDocuments = new(StringComparer.OrdinalIgnoreCase);
@@ -216,6 +219,20 @@ public class StandaloneDocumentStore : IDocumentStore
                 _loadedDocuments[filePath] = doc;
                 Log($"GetDocument({fileKey}) -> loaded {_xmlService.GetEntries(doc).Count} entries");
 
+                // Merge linked data (e.g. tor_strings_metadata.xml) into in-memory entries
+                var schema = GetSchema(fileKey);
+                if (schema?.MergedDataFile != null)
+                {
+                    MergeDataFromFile(doc, schema);
+                }
+
+                // Merge crossReference values (e.g. RaceLock from tor_extendeditemproperties.xml)
+                // so queries see them and so UpdateEntry can round-trip them correctly.
+                if (schema != null)
+                {
+                    MergeCrossReferences(doc, schema);
+                }
+
                 DocumentChanged?.Invoke(this, new DocumentChangedEventArgs
                 {
                     FileKey = fileKey,
@@ -246,8 +263,74 @@ public class StandaloneDocumentStore : IDocumentStore
             var schema = GetSchema(fileKey);
             var compactFormat = schema?.CompactFormat ?? true;
 
-            Log($"SaveDocument({fileKey}) -> saving to {doc.FilePath} (compact={compactFormat})");
-            _xmlService.Save(doc, compactFormat: compactFormat);
+            // Fields that live in a sidecar file (e.g. tor_strings_metadata.xml) OR in a
+            // crossReference source file (e.g. tor_extendeditemproperties.xml for RaceLock),
+            // plus virtual localizationId fields whose value is already carried by the
+            // {=key} prefix on their sourceAttribute. All must be stripped from the main
+            // document on save.
+            // IMPORTANT: only crossReference fields with a SourceFile live elsewhere.
+            // Pure foreign-key crossRefs (TargetFile only, like `culture`) live inline on
+            // the main element and must NOT be excluded.
+            var excludeFields = schema?.Fields
+                .Where(f => f.Value.LinkedField == true
+                            || f.Value.Type == "localizationId"
+                            || (f.Value.Type == "crossReference"
+                                && f.Value.CrossReference != null
+                                && !string.IsNullOrEmpty(f.Value.CrossReference.SourceFile)))
+                .Select(f => f.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (excludeFields != null && excludeFields.Count == 0) excludeFields = null;
+
+            Log($"SaveDocument({fileKey}) -> saving to {doc.FilePath} (compact={compactFormat}, linkedFields={excludeFields?.Count ?? 0})");
+
+            // Migrate any inline crossRef-with-sourceFile values (e.g. legacy inline
+            // RaceLock="gor2" on <Item>) to their sidecar before the strip below drops
+            // them. Without this, legacy inline values on untouched entries are
+            // silently lost on save.
+            if (schema != null && excludeFields != null)
+            {
+                var baseDirMig = Path.GetDirectoryName(doc.FilePath);
+                if (!string.IsNullOrEmpty(baseDirMig))
+                {
+                    var migrated = _crossRefService.MigrateInlineLinkedFields(
+                        _xmlService.GetEntries(doc), schema, baseDirMig, _pathResolver);
+                    if (migrated > 0)
+                        Log($"SaveDocument({fileKey}) -> migrated {migrated} inline crossRef values to sidecar(s)");
+                }
+            }
+
+            // tor_strings uses groupByField="category" where category is itself a linked field,
+            // so we need the special save path that reads the group value from XmlEntry attrs
+            // (which include the merged-in linked values) rather than from the raw XML.
+            var groupByField = schema?.GroupByField;
+            var groupFieldDef = !string.IsNullOrEmpty(groupByField) ? schema!.GetField(groupByField) : null;
+
+            if (groupFieldDef?.LinkedField == true)
+            {
+                var entries = _xmlService.GetEntries(doc);
+                _xmlService.SaveWithCategoryComments(
+                    doc,
+                    entries,
+                    doc.FilePath,
+                    schema!.RootElement ?? "strings",
+                    compactFormat,
+                    excludeFields);
+            }
+            else
+            {
+                _xmlService.Save(doc, null, compactFormat, groupByField, excludeFields);
+            }
+
+            // Write linked-field values back to the sidecar file.
+            if (schema?.MergedDataFile != null)
+            {
+                var baseDir = Path.GetDirectoryName(doc.FilePath);
+                if (!string.IsNullOrEmpty(baseDir))
+                {
+                    SaveMergedDataFile(doc, schema, baseDir);
+                }
+            }
+
             Log($"SaveDocument({fileKey}) -> saved successfully");
 
             DocumentChanged?.Invoke(this, new DocumentChangedEventArgs
@@ -325,13 +408,43 @@ public class StandaloneDocumentStore : IDocumentStore
             return false;
         }
 
+        var schema = GetSchema(fileKey);
+        var doc = GetDocument(fileKey);
+        var baseDir = doc != null ? Path.GetDirectoryName(doc.FilePath) : null;
+
         foreach (var (name, value) in attributes)
         {
+            var fieldDef = schema?.GetField(name);
+            var crossRef = fieldDef?.CrossReference;
+
+            // Route crossReference writes to the source file (e.g. RaceLock -> tor_extendeditemproperties.xml).
+            // Matches the UI's FileTabViewModel.UpdateCrossReferenceValue path.
+            // Only applies to crossRefs with a SourceFile; pure foreign-key crossRefs
+            // (TargetFile only, like `culture`) live inline and get the regular path.
+            if (fieldDef?.Type == "crossReference" && crossRef != null
+                && !string.IsNullOrEmpty(crossRef.SourceFile) && !string.IsNullOrEmpty(baseDir))
+            {
+                var sourcePath = _pathResolver.FindSourceFile(baseDir, crossRef.SourceFile);
+                if (sourcePath != null)
+                {
+                    var localKey = string.IsNullOrEmpty(crossRef.LocalKeyField)
+                        ? entry.Id ?? entryId
+                        : entry.GetAttributeValue(crossRef.LocalKeyField) ?? entry.Id ?? entryId;
+                    var newValues = ParseCrossRefValueList(value);
+                    Log($"UpdateEntry -> crossRef {name}={value ?? "(null)"} -> {Path.GetFileName(sourcePath)} key={localKey}");
+                    _crossRefService.UpdateCrossReference(sourcePath, crossRef, localKey, newValues, compactFormat: true);
+                    // Also mirror onto the in-memory XElement so GetEntry reflects the write.
+                    entry.SetAttributeValue(name, value);
+                    continue;
+                }
+                Log($"UpdateEntry -> crossRef {name}: source file '{crossRef.SourceFile}' not found; falling back to inline");
+            }
+
             Log($"UpdateEntry -> set {name}={value ?? "(null)"}");
             entry.SetAttributeValue(name, value);
         }
 
-        // Auto-save
+        // Auto-save (strips linkedField/crossRef attrs from main doc).
         SaveDocument(fileKey);
 
         EntryChanged?.Invoke(this, new EntryChangedEventArgs
@@ -342,6 +455,12 @@ public class StandaloneDocumentStore : IDocumentStore
         });
 
         return true;
+    }
+
+    private static List<string> ParseCrossRefValueList(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return new List<string>();
+        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
 
     public bool DeleteEntry(string fileKey, string entryId)
@@ -472,6 +591,265 @@ public class StandaloneDocumentStore : IDocumentStore
         // Check for ID in a colon-separated list
         var parts = value.Split(':');
         return parts.Any(p => p.Trim().Equals(targetId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Reads a merged data file (e.g. tor_strings_metadata.xml) and copies its mapped
+    /// attributes onto the in-memory XmlEntry elements. Mirrors FileLoaderService.MergeDataFromFile.
+    /// </summary>
+    private void MergeDataFromFile(XmlDocumentWrapper doc, SchemaDefinition schema)
+    {
+        var mergedConfig = schema.MergedDataFile;
+        if (mergedConfig == null) return;
+
+        var baseDir = Path.GetDirectoryName(doc.FilePath);
+        if (string.IsNullOrEmpty(baseDir)) return;
+
+        var mergedFilePath = FindMergedDataFile(baseDir, mergedConfig.FileName);
+        if (mergedFilePath == null)
+        {
+            Log($"MergeData -> sidecar '{mergedConfig.FileName}' not found; skipping");
+            return;
+        }
+
+        var entryElementName = mergedConfig.EntryElement ?? "String";
+        var matchField = mergedConfig.MatchField ?? "id";
+
+        XDocument mergedDoc;
+        try
+        {
+            mergedDoc = XDocument.Load(mergedFilePath);
+        }
+        catch (Exception ex)
+        {
+            Log($"MergeData -> failed to load {mergedFilePath}: {ex.Message}");
+            return;
+        }
+
+        var mergedRoot = mergedDoc.Root;
+        if (mergedRoot == null) return;
+
+        var mergedData = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var element in mergedRoot.Elements(entryElementName))
+        {
+            var key = element.Attribute(matchField)?.Value;
+            if (!string.IsNullOrEmpty(key))
+                mergedData[key] = element;
+        }
+
+        var entries = _xmlService.GetEntries(doc);
+        int mergedCount = 0;
+        foreach (var entry in entries)
+        {
+            var entryId = entry.GetAttributeValue(matchField);
+            if (string.IsNullOrEmpty(entryId)) continue;
+            if (!mergedData.TryGetValue(entryId, out var mergedElement)) continue;
+            if (mergedConfig.FieldMappings == null) continue;
+
+            foreach (var mapping in mergedConfig.FieldMappings)
+            {
+                var sourceValue = mergedElement.Attribute(mapping.Value)?.Value;
+                if (!string.IsNullOrEmpty(sourceValue))
+                    entry.SetAttributeValue(mapping.Key, sourceValue);
+            }
+            mergedCount++;
+        }
+
+        // Match UI behavior: auto-infer category from string ID for entries that don't have one.
+        if (mergedConfig.FieldMappings?.ContainsKey("category") == true)
+        {
+            foreach (var entry in entries)
+            {
+                if (!string.IsNullOrEmpty(entry.GetAttributeValue("category"))) continue;
+                var inferred = StringCategoryService.InferCategory(entry.GetAttributeValue("id"));
+                if (!string.IsNullOrEmpty(inferred))
+                    entry.SetAttributeValue("category", inferred);
+            }
+        }
+
+        Log($"MergeData -> merged {mergedCount} entries from {mergedFilePath}");
+    }
+
+    /// <summary>
+    /// Loads crossReference values (e.g. RaceLock from tor_extendeditemproperties.xml) and
+    /// sets them as attributes on the in-memory XmlEntry elements. Mirrors the UI's
+    /// FileTabViewModel load path. On save, these attributes are stripped out again
+    /// (see excludeFields in SaveDocument).
+    /// </summary>
+    private void MergeCrossReferences(XmlDocumentWrapper doc, SchemaDefinition schema)
+    {
+        var baseDir = Path.GetDirectoryName(doc.FilePath);
+        if (string.IsNullOrEmpty(baseDir)) return;
+
+        // Only merge crossRefs that have a SourceFile (data lives elsewhere). Pure foreign-key
+        // crossRefs (`culture` → tor_cultures.xml) already live inline on the main element.
+        var crossRefFields = schema.Fields
+            .Where(kvp => kvp.Value.Type == "crossReference"
+                          && kvp.Value.CrossReference != null
+                          && !string.IsNullOrEmpty(kvp.Value.CrossReference.SourceFile))
+            .ToList();
+        if (crossRefFields.Count == 0) return;
+
+        var entries = _xmlService.GetEntries(doc);
+        foreach (var kvp in crossRefFields)
+        {
+            var fieldName = kvp.Key;
+            var config = kvp.Value.CrossReference!;
+            var sourcePath = _pathResolver.FindSourceFile(baseDir, config.SourceFile);
+            if (sourcePath == null)
+            {
+                Log($"MergeCrossRef -> {fieldName}: source '{config.SourceFile}' not found; skipping");
+                continue;
+            }
+
+            var crossRefs = _crossRefService.LoadCrossReferences(sourcePath, config);
+            if (crossRefs.Count == 0) continue;
+
+            var keyField = string.IsNullOrEmpty(config.LocalKeyField) ? "id" : config.LocalKeyField;
+            int applied = 0;
+            foreach (var entry in entries)
+            {
+                var localKey = entry.GetAttributeValue(keyField);
+                if (string.IsNullOrEmpty(localKey)) continue;
+                if (!crossRefs.TryGetValue(localKey, out var values) || values.Count == 0) continue;
+
+                var joined = string.Join(", ", values);
+                entry.SetAttributeValue(fieldName, joined);
+                applied++;
+            }
+            Log($"MergeCrossRef -> {fieldName}: applied {applied} values from {Path.GetFileName(sourcePath)}");
+        }
+    }
+
+    /// <summary>
+    /// Writes linked-field values back to the sidecar metadata file, upserting entries
+    /// by match field. Mirrors FileSaverService.SaveMergedDataFile.
+    /// </summary>
+    private void SaveMergedDataFile(XmlDocumentWrapper doc, SchemaDefinition schema, string baseDir)
+    {
+        var mergedConfig = schema.MergedDataFile;
+        if (mergedConfig == null) return;
+
+        var entryElementName = mergedConfig.EntryElement ?? "String";
+        var matchField = mergedConfig.MatchField ?? "id";
+        var rootElementName = mergedConfig.RootElement ?? "StringMetadata";
+
+        var mergedFilePath = FindMergedDataFile(baseDir, mergedConfig.FileName);
+
+        XDocument mergedDoc;
+        XElement mergedRoot;
+        if (mergedFilePath == null)
+        {
+            mergedFilePath = GetMetadataFilePath(baseDir, mergedConfig.FileName);
+            Log($"SaveMergedData -> creating new sidecar: {mergedFilePath}");
+            mergedRoot = new XElement(rootElementName);
+            mergedDoc = new XDocument(new XDeclaration("1.0", "UTF-8", null), mergedRoot);
+        }
+        else
+        {
+            try
+            {
+                mergedDoc = XDocument.Load(mergedFilePath);
+                mergedRoot = mergedDoc.Root ?? new XElement(rootElementName);
+            }
+            catch (Exception ex)
+            {
+                Log($"SaveMergedData -> failed to load {mergedFilePath}, recreating: {ex.Message}");
+                mergedRoot = new XElement(rootElementName);
+                mergedDoc = new XDocument(new XDeclaration("1.0", "UTF-8", null), mergedRoot);
+            }
+        }
+
+        var existingEntries = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var element in mergedRoot.Elements(entryElementName))
+        {
+            var key = element.Attribute(matchField)?.Value;
+            if (!string.IsNullOrEmpty(key))
+                existingEntries[key] = element;
+        }
+
+        int updated = 0, created = 0;
+        foreach (var entry in _xmlService.GetEntries(doc))
+        {
+            var entryId = entry.GetAttributeValue(matchField);
+            if (string.IsNullOrEmpty(entryId)) continue;
+            if (mergedConfig.FieldMappings == null) continue;
+
+            bool hasLinkedData = mergedConfig.FieldMappings
+                .Any(m => !string.IsNullOrEmpty(entry.GetAttributeValue(m.Key)));
+            if (!hasLinkedData) continue;
+
+            if (existingEntries.TryGetValue(entryId, out var element))
+            {
+                foreach (var mapping in mergedConfig.FieldMappings)
+                {
+                    var value = entry.GetAttributeValue(mapping.Key);
+                    if (!string.IsNullOrEmpty(value) && element.Attribute(mapping.Value)?.Value != value)
+                    {
+                        element.SetAttributeValue(mapping.Value, value);
+                        updated++;
+                    }
+                }
+            }
+            else
+            {
+                var newElement = new XElement(entryElementName);
+                newElement.SetAttributeValue(matchField, entryId);
+                foreach (var mapping in mergedConfig.FieldMappings)
+                {
+                    var value = entry.GetAttributeValue(mapping.Key);
+                    if (!string.IsNullOrEmpty(value))
+                        newElement.SetAttributeValue(mapping.Value, value);
+                }
+                mergedRoot.Add(newElement);
+                created++;
+            }
+        }
+
+        Log($"SaveMergedData -> {updated} updated / {created} created in {mergedFilePath}");
+
+        try
+        {
+            var wrapper = new XmlDocumentWrapper(mergedDoc, mergedFilePath, doc.HasBom, doc.Encoding, doc.IndentString);
+            _xmlService.Save(wrapper, mergedFilePath, mergedConfig.CompactFormat);
+        }
+        catch (Exception ex)
+        {
+            Log($"SaveMergedData -> error saving {mergedFilePath}: {ex.Message}");
+        }
+    }
+
+    private static string? FindMergedDataFile(string baseDir, string fileName)
+    {
+        var torToolsDataPath = FilePathResolver.GetDataDirectory();
+        if (!string.IsNullOrEmpty(torToolsDataPath))
+        {
+            var toolsDataFile = Path.Combine(torToolsDataPath, fileName);
+            if (File.Exists(toolsDataFile)) return toolsDataFile;
+        }
+
+        var customPath = Path.Combine(baseDir, "tor_custom_xmls", fileName);
+        if (File.Exists(customPath)) return customPath;
+
+        var basePath = Path.Combine(baseDir, fileName);
+        if (File.Exists(basePath)) return basePath;
+
+        var parentDir = Path.GetDirectoryName(baseDir);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            var parentPath = Path.Combine(parentDir, fileName);
+            if (File.Exists(parentPath)) return parentPath;
+        }
+
+        return null;
+    }
+
+    private static string GetMetadataFilePath(string baseDir, string fileName)
+    {
+        var torToolsDataPath = FilePathResolver.GetDataDirectory();
+        if (!string.IsNullOrEmpty(torToolsDataPath))
+            return Path.Combine(torToolsDataPath, fileName);
+        return Path.Combine(baseDir, fileName);
     }
 
     private string? ResolveFilePath(string fileKey)

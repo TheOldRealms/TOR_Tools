@@ -4,6 +4,22 @@ using TORTools.Core.Schema;
 namespace TORTools.Core.Services;
 
 /// <summary>
+/// Result of loading all tuple list data for a schema.
+/// </summary>
+public class TupleListLoadResult
+{
+    /// <summary>
+    /// Tuple list data: field name -> local key -> list of tuple dictionaries.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, List<Dictionary<string, string>>>> TupleData { get; } = new();
+
+    /// <summary>
+    /// Source file paths: field name -> resolved file path.
+    /// </summary>
+    public Dictionary<string, string> SourcePaths { get; } = new();
+}
+
+/// <summary>
 /// Service for loading and managing tuple list data from external XML files.
 /// </summary>
 public class TupleListService
@@ -31,7 +47,7 @@ public class TupleListService
 
         if (!File.Exists(sourceFilePath))
         {
-            Console.WriteLine($"[TupleListService] Source file not found: {sourceFilePath}");
+            Console.Error.WriteLine($"[TupleListService] Source file not found: {sourceFilePath}");
             return result;
         }
 
@@ -80,7 +96,7 @@ public class TupleListService
                 }
             }
 
-            Console.WriteLine($"[TupleListService] Loaded {result.Count} entries with {config.ElementName} from {Path.GetFileName(sourceFilePath)}");
+            Console.Error.WriteLine($"[TupleListService] Loaded {result.Count} entries with {config.ElementName} from {Path.GetFileName(sourceFilePath)}");
 
             lock (_cacheLock)
             {
@@ -89,7 +105,7 @@ public class TupleListService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[TupleListService] Error loading {sourceFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[TupleListService] Error loading {sourceFilePath}: {ex.Message}");
         }
 
         return result;
@@ -161,7 +177,7 @@ public class TupleListService
     {
         if (!File.Exists(sourceFilePath))
         {
-            Console.WriteLine($"[TupleListService] Source file not found: {sourceFilePath}");
+            Console.Error.WriteLine($"[TupleListService] Source file not found: {sourceFilePath}");
             return false;
         }
 
@@ -171,7 +187,7 @@ public class TupleListService
             var root = doc.Root;
             if (root == null)
             {
-                Console.WriteLine($"[TupleListService] No root element in {sourceFilePath}");
+                Console.Error.WriteLine($"[TupleListService] No root element in {sourceFilePath}");
                 return false;
             }
 
@@ -189,8 +205,18 @@ public class TupleListService
 
             if (targetEntry == null)
             {
-                Console.WriteLine($"[TupleListService] Entry not found for key: {localKey}");
-                return false;
+                // Entry doesn't exist - create a new one
+                // Determine entry element name from existing entries
+                var firstEntry = root.Elements().FirstOrDefault();
+                var entryElementName = firstEntry?.Name.LocalName ?? "Entry";
+
+                Console.Error.WriteLine($"[TupleListService] Creating new entry for key: {localKey} (element: {entryElementName})");
+
+                targetEntry = new XElement(entryElementName);
+                targetEntry.SetAttributeValue(config.SourceKeyField, localKey);
+
+                // Add the new entry at the end of the document
+                root.Add(targetEntry);
             }
 
             // Find or create the container element
@@ -220,7 +246,7 @@ public class TupleListService
 
             // Save the file
             doc.Save(sourceFilePath);
-            Console.WriteLine($"[TupleListService] Saved {tuples.Count} tuples for {localKey} to {Path.GetFileName(sourceFilePath)}");
+            Console.Error.WriteLine($"[TupleListService] Saved {tuples.Count} tuples for {localKey} to {Path.GetFileName(sourceFilePath)}");
 
             // Update the cache
             var cacheKey = $"{sourceFilePath}|{config.ContainerPath}|{config.ElementName}";
@@ -236,7 +262,7 @@ public class TupleListService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[TupleListService] Error saving {sourceFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[TupleListService] Error saving {sourceFilePath}: {ex.Message}");
             return false;
         }
     }
@@ -250,5 +276,51 @@ public class TupleListService
         {
             _cache.Clear();
         }
+    }
+
+    /// <summary>
+    /// Orchestrates loading all tuple list data for a schema.
+    /// Iterates through schema fields, resolves file paths, and loads all tuple data.
+    /// </summary>
+    /// <param name="filePath">The path to the current file being edited</param>
+    /// <param name="schema">The schema definition for the file</param>
+    /// <param name="filePathResolver">Resolver for finding source files</param>
+    /// <returns>A result object containing all tuple list data</returns>
+    public TupleListLoadResult LoadAllTupleData(
+        string filePath,
+        SchemaDefinition? schema,
+        FilePathResolver filePathResolver)
+    {
+        var result = new TupleListLoadResult();
+
+        if (schema == null) return result;
+
+        var baseDir = Path.GetDirectoryName(filePath);
+        if (string.IsNullOrEmpty(baseDir)) return result;
+
+        foreach (var kvp in schema.Fields)
+        {
+            var fieldName = kvp.Key;
+            var fieldDef = kvp.Value;
+
+            if (fieldDef.TupleList == null) continue;
+
+            var config = fieldDef.TupleList;
+            var sourceFilePath = filePathResolver.FindSourceFile(baseDir, config.SourceFile);
+
+            if (sourceFilePath != null)
+            {
+                var tupleData = LoadTupleData(sourceFilePath, config);
+                result.TupleData[fieldName] = tupleData;
+                result.SourcePaths[fieldName] = sourceFilePath;
+                Console.Error.WriteLine($"[TupleList] Loaded {tupleData.Count} entries for {fieldName} from {config.SourceFile}");
+            }
+            else
+            {
+                Console.Error.WriteLine($"[TupleList] Source file not found: {config.SourceFile}");
+            }
+        }
+
+        return result;
     }
 }

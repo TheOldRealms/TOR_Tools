@@ -201,10 +201,10 @@ public partial class FileTabView : UserControl
             }
         }
 
-        // Fall back to regular row paste
-        if (vm.HasCopiedRow)
+        // Fall back to regular row/cell paste
+        if (vm.HasCopiedData)
         {
-            Console.WriteLine("[KeyDown] Pasting row...");
+            Console.WriteLine("[KeyDown] Pasting...");
             vm.PasteRow();
         }
     }
@@ -292,6 +292,17 @@ public partial class FileTabView : UserControl
     {
         base.OnDataContextChanged(e);
         _columnsGenerated = false;
+
+        // Subscribe to column invalidation for reload support
+        if (DataContext is FileTabViewModel vm)
+        {
+            vm.ColumnsInvalidated += (s, args) =>
+            {
+                _columnsGenerated = false;
+                TryGenerateColumns();
+            };
+        }
+
         TryGenerateColumns();
     }
 
@@ -430,7 +441,7 @@ public partial class FileTabView : UserControl
                         Width = new DataGridLength(columnWidth),
                         IsReadOnly = false,
                         CellTemplate = CreateExternalEnumCellTemplate(displayInfo.AttributeName, fieldDef, vm),
-                        CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef)
+                        CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef, vm)
                     };
                 }
                 else if (valueType == "int" || valueType == "string")
@@ -499,7 +510,7 @@ public partial class FileTabView : UserControl
                     Width = new DataGridLength(columnWidth),
                     IsReadOnly = displayInfo.IsReadOnly,
                     CellTemplate = CreateEnumCellTemplate(displayInfo.AttributeName, fieldDef!, vm),
-                    CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef!)
+                    CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef!, vm)
                 };
             }
             else if (fieldDef?.Type == "action")
@@ -511,6 +522,17 @@ public partial class FileTabView : UserControl
                     Width = new DataGridLength(displayInfo.Width),
                     IsReadOnly = true,
                     CellTemplate = CreateActionButtonTemplate(displayInfo.AttributeName, fieldDef, vm)
+                };
+            }
+            else if (fieldDef?.Type == "localizationId")
+            {
+                // Localization ID field - read-only display of localization key with reset button
+                column = new DataGridTemplateColumn
+                {
+                    Header = CreateColumnHeader(displayInfo, fieldDef),
+                    Width = new DataGridLength(columnWidth),
+                    IsReadOnly = true,
+                    CellTemplate = CreateLocalizationIdCellTemplate(displayInfo.AttributeName, fieldDef, vm)
                 };
             }
             else if (fieldDef?.Multiline == true)
@@ -565,7 +587,7 @@ public partial class FileTabView : UserControl
     /// <summary>
     /// Called when a DataGrid row is being loaded. Applies styling based on row state.
     /// </summary>
-    private void OnDataGridLoadingRow(object? sender, DataGridRowEventArgs e)
+    protected void OnDataGridLoadingRow(object? sender, DataGridRowEventArgs e)
     {
         if (e.Row.DataContext is EntryRowViewModel rowVm)
         {
@@ -681,7 +703,7 @@ public partial class FileTabView : UserControl
     }
 
     /// <summary>
-    /// Creates the cell template for the row number column with paste button.
+    /// Creates the cell template for the row number column with paste button and error indicator.
     /// </summary>
     private IDataTemplate CreateRowNumberTemplate(FileTabViewModel vm)
     {
@@ -689,8 +711,21 @@ public partial class FileTabView : UserControl
         {
             var grid = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*")
+                ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*")
             };
+
+            // Error indicator icon (only visible when row has validation errors)
+            var errorIcon = new TextBlock
+            {
+                Text = "⚠",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromRgb(237, 66, 69)), // Discord red
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                IsVisible = false,
+                Margin = new Thickness(2, 0, 0, 0)
+            };
+            Grid.SetColumn(errorIcon, 0);
 
             // Paste button (only visible when there's copied data)
             var pasteButton = new Button
@@ -708,7 +743,7 @@ public partial class FileTabView : UserControl
                 IsVisible = vm.HasCopiedRow
             };
             ToolTip.SetTip(pasteButton, "Paste copied row data here");
-            Grid.SetColumn(pasteButton, 0);
+            Grid.SetColumn(pasteButton, 1);
 
             if (rowVm != null)
             {
@@ -722,6 +757,40 @@ public partial class FileTabView : UserControl
                         vm.PasteRow();
                     }
                 };
+
+                // Update error icon visibility based on validation issues for this row
+                void UpdateErrorIcon()
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    var hasErrors = vm.ValidationManager.Issues
+                        .Any(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Error);
+                    var hasWarnings = !hasErrors && vm.ValidationManager.Issues
+                        .Any(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Warning);
+
+                    errorIcon.IsVisible = hasErrors || hasWarnings;
+                    if (hasErrors)
+                    {
+                        errorIcon.Foreground = new SolidColorBrush(Color.FromRgb(237, 66, 69)); // Red
+                        var errorMessages = vm.ValidationManager.Issues
+                            .Where(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Error)
+                            .Select(i => $"{i.AttributeName}: {i.Message}");
+                        ToolTip.SetTip(errorIcon, string.Join("\n", errorMessages));
+                    }
+                    else if (hasWarnings)
+                    {
+                        errorIcon.Foreground = new SolidColorBrush(Color.FromRgb(255, 180, 0)); // Orange
+                        var warningMessages = vm.ValidationManager.Issues
+                            .Where(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Warning)
+                            .Select(i => $"{i.AttributeName}: {i.Message}");
+                        ToolTip.SetTip(errorIcon, string.Join("\n", warningMessages));
+                    }
+                }
+
+                // Initial update
+                UpdateErrorIcon();
+
+                // Subscribe to validation changes
+                vm.ValidationManager.IssuesChanged += (s, e) => UpdateErrorIcon();
             }
 
             // Update visibility when copy state changes
@@ -733,21 +802,30 @@ public partial class FileTabView : UserControl
                 }
             };
 
+            grid.Children.Add(errorIcon);
             grid.Children.Add(pasteButton);
 
-            // Row number text
+            // Row number text - clickable to select entire row (Google Sheets-like)
             var text = new TextBlock
             {
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromRgb(128, 128, 128)),
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
             };
-            Grid.SetColumn(text, 1);
+            Grid.SetColumn(text, 2);
 
             if (rowVm != null)
             {
                 text.Bind(TextBlock.TextProperty, new Binding(nameof(EntryRowViewModel.RowNumber)));
+
+                // Click on row number to select entire row (clears cell selection)
+                text.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectRow(rowIndex);
+                };
             }
 
             grid.Children.Add(text);
@@ -1191,6 +1269,19 @@ public partial class FileTabView : UserControl
             // Initial build
             RebuildLinks();
 
+            // Cell selection click handler (Google Sheets-like behavior)
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
+
             // Subscribe to centralized refresh event
             vm.CellRefreshRequested += (s, args) =>
             {
@@ -1220,7 +1311,7 @@ public partial class FileTabView : UserControl
             };
             ToolTip.SetTip(editButton, tooltipText);
 
-            editButton.Click += (s, e) =>
+            editButton.Click += async (s, e) =>
             {
                 Console.WriteLine($"[CrossRef] Edit button clicked for {attributeName}");
                 var currentValue = rowVm[attributeName] ?? "";
@@ -1254,7 +1345,10 @@ public partial class FileTabView : UserControl
                     if (parentWindow != null)
                     {
                         var abilityDialog = new AbilityEditorDialog(currentValue, availableIds, vm);
-                        var dialogResult = abilityDialog.ShowDialog(parentWindow);
+                        // Avalonia's Window.ShowDialog<T> is async; a prior sync
+                        // wrapper on BaseEditorDialog returned null before the user
+                        // ever saw OK — losing every added spell/prayer (issue #20).
+                        var dialogResult = await abilityDialog.ShowDialog<string?>(parentWindow);
                         if (dialogResult != null && dialogResult != currentValue)
                         {
                             var success = vm.UpdateCrossReferenceValue(attributeName, localKey, dialogResult);
@@ -1264,6 +1358,27 @@ public partial class FileTabView : UserControl
                                 Console.WriteLine($"[CrossRef] Updated abilities to: {dialogResult}");
                                 RebuildLinks();
                             }
+                        }
+                    }
+                }
+                else if (fieldDef.PairedCivilianVariant)
+                {
+                    var parentWindow = TopLevel.GetTopLevel(editButton) as Window;
+                    if (parentWindow != null)
+                    {
+                        var currentCivilian = rowVm.XmlEntry.GetCivilianEquipmentId();
+                        var picker = new EquipmentRosterPickerDialog(
+                            dialogTitle,
+                            currentValue,
+                            currentCivilian,
+                            availableIds);
+                        var marker = await picker.ShowDialog<string?>(parentWindow);
+                        if (marker != null)
+                        {
+                            rowVm.XmlEntry.SetEquipmentRosterPair(picker.ResultCombatId, picker.ResultCivilianId);
+                            rowVm[attributeName] = picker.ResultCombatId ?? "";
+                            Console.WriteLine($"[EquipPicker] combat={picker.ResultCombatId} civilian={picker.ResultCivilianId}");
+                            RebuildLinks();
                         }
                     }
                 }
@@ -1293,8 +1408,16 @@ public partial class FileTabView : UserControl
                                 // Check if this is a nested field (like EquipmentRosterId with nestedPath)
                                 if (fieldDef.Nested && !string.IsNullOrEmpty(fieldDef.NestedPath))
                                 {
-                                    rowVm.XmlEntry.SetNestedValue(fieldDef.NestedPath, valueToStore);
-                                    Console.WriteLine($"[CrossRef] Updated nested crossref {attributeName} at {fieldDef.NestedPath} to: {valueToStore}");
+                                    if (fieldDef.PairedCivilianVariant)
+                                    {
+                                        rowVm.XmlEntry.SetEquipmentRosterWithCivilianPair(valueToStore);
+                                        Console.WriteLine($"[CrossRef] Updated nested crossref {attributeName} (with civilian pair) to: {valueToStore}");
+                                    }
+                                    else
+                                    {
+                                        rowVm.XmlEntry.SetNestedValue(fieldDef.NestedPath, valueToStore);
+                                        Console.WriteLine($"[CrossRef] Updated nested crossref {attributeName} at {fieldDef.NestedPath} to: {valueToStore}");
+                                    }
                                 }
                                 else
                                 {
@@ -1442,7 +1565,7 @@ public partial class FileTabView : UserControl
             var listBox = new ListBox
             {
                 Height = 180,
-                ItemsSource = availableIds.Take(50).ToList()
+                ItemsSource = availableIds.ToList()
             };
             customSection.Children.Add(listBox);
 
@@ -1453,7 +1576,6 @@ public partial class FileTabView : UserControl
                 var filtered = availableIds
                     .Where(id => string.IsNullOrEmpty(searchText) ||
                                  id.Contains(searchText, StringComparison.OrdinalIgnoreCase))
-                    .Take(50)
                     .ToList();
                 listBox.ItemsSource = filtered;
             };
@@ -1532,7 +1654,7 @@ public partial class FileTabView : UserControl
             var listBox = new ListBox
             {
                 Height = 180,
-                ItemsSource = availableIds.Take(50).ToList()
+                ItemsSource = availableIds.ToList()
             };
             stack.Children.Add(listBox);
 
@@ -1549,7 +1671,6 @@ public partial class FileTabView : UserControl
                     .Where(id => !currentIds.Contains(id.ToLowerInvariant()))
                     .Where(id => string.IsNullOrEmpty(searchText) ||
                                  id.Contains(searchText, StringComparison.OrdinalIgnoreCase))
-                    .Take(50)
                     .ToList();
                 listBox.ItemsSource = filtered;
             };
@@ -1614,6 +1735,13 @@ public partial class FileTabView : UserControl
                 else
                 {
                     result = textBox?.Text?.Trim() ?? "";
+
+                    // In single-value mode, only take the first value if multiple were entered
+                    if (isSingleValue && result.Contains(','))
+                    {
+                        result = result.Split(',')[0].Trim();
+                        Console.WriteLine($"[TraitEditor] Single-value mode: trimmed to first value: {result}");
+                    }
                 }
 
                 // Add prefix back for skill template if needed
@@ -1693,11 +1821,16 @@ public partial class FileTabView : UserControl
     /// </summary>
     private static IDataTemplate CreateEnumCellTemplate(string attributeName, FieldDefinition fieldDef, FileTabViewModel vm)
     {
-        // Build lookup for value -> displayName
+        // Build lookup for value -> displayName and value -> icon
         var displayNameLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var enumValue in fieldDef.EnumValues ?? [])
         {
             displayNameLookup[enumValue.Value] = enumValue.DisplayName ?? enumValue.Value;
+            if (!string.IsNullOrEmpty(enumValue.Icon))
+            {
+                iconLookup[enumValue.Value] = enumValue.Icon;
+            }
         }
 
         // Helper to get display name for a value
@@ -1707,6 +1840,17 @@ public partial class FileTabView : UserControl
             return displayNameLookup.TryGetValue(value, out var displayName) ? displayName : value;
         }
 
+        // Helper to get icon path for a value
+        string? GetIconPath(string? value)
+        {
+            if (string.IsNullOrEmpty(value) || vm.IconService == null) return null;
+            if (iconLookup.TryGetValue(value, out var iconName))
+            {
+                return vm.IconService.GetIconPath(iconName);
+            }
+            return null;
+        }
+
         return new FuncDataTemplate<EntryRowViewModel>((rowVm, _) =>
         {
             var border = new Border();
@@ -1714,19 +1858,53 @@ public partial class FileTabView : UserControl
 
             var grid = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto")
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto")
             };
+
+            // Optional value icon (resource icon, etc.)
+            var valueIcon = new Image
+            {
+                Width = 18,
+                Height = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
+                IsVisible = false
+            };
+            Grid.SetColumn(valueIcon, 0);
+            grid.Children.Add(valueIcon);
 
             var text = new TextBlock();
             text.Classes.Add("cellText");
-            Grid.SetColumn(text, 0);
+            Grid.SetColumn(text, 1);
             grid.Children.Add(text);
 
             // Warning/error icon (styled via pseudo-classes)
             var icon = new TextBlock();
             icon.Classes.Add("cellIcon");
-            Grid.SetColumn(icon, 1);
+            Grid.SetColumn(icon, 2);
             grid.Children.Add(icon);
+
+            // Helper to update icon visibility
+            void UpdateValueIcon(string? value)
+            {
+                var iconPath = GetIconPath(value);
+                if (!string.IsNullOrEmpty(iconPath) && System.IO.File.Exists(iconPath))
+                {
+                    try
+                    {
+                        valueIcon.Source = new Bitmap(iconPath);
+                        valueIcon.IsVisible = true;
+                    }
+                    catch
+                    {
+                        valueIcon.IsVisible = false;
+                    }
+                }
+                else
+                {
+                    valueIcon.IsVisible = false;
+                }
+            }
 
             if (rowVm != null)
             {
@@ -1735,11 +1913,14 @@ public partial class FileTabView : UserControl
                 if (isRosterLevelField && rowVm.IsEquipmentSetVariation && !rowVm.IsFirstVariation)
                 {
                     text.Text = "";
+                    valueIcon.IsVisible = false;
                 }
                 else
                 {
+                    var currentValue = rowVm[attributeName];
                     // Show display name instead of raw value
-                    text.Text = GetDisplayName(rowVm[attributeName]);
+                    text.Text = GetDisplayName(currentValue);
+                    UpdateValueIcon(currentValue);
                     if (isRosterLevelField && rowVm.IsEquipmentSetVariation && rowVm.IsFirstVariation)
                     {
                         text.FontWeight = FontWeight.SemiBold;
@@ -1757,6 +1938,19 @@ public partial class FileTabView : UserControl
                 // Initial styling
                 CellStyleHelper.UpdateCellState(border, rowVm, attributeName, vm);
 
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+                };
+
                 // Subscribe to centralized refresh event for all updates
                 vm.CellRefreshRequested += (s, args) =>
                 {
@@ -1764,10 +1958,13 @@ public partial class FileTabView : UserControl
                     if (isRosterLevelField && rowVm.IsEquipmentSetVariation && !rowVm.IsFirstVariation)
                     {
                         text.Text = "";
+                        valueIcon.IsVisible = false;
                     }
                     else
                     {
-                        text.Text = GetDisplayName(rowVm[attributeName]);
+                        var newValue = rowVm[attributeName];
+                        text.Text = GetDisplayName(newValue);
+                        UpdateValueIcon(newValue);
                     }
                     // Update styling
                     CellStyleHelper.UpdateCellState(border, rowVm, attributeName, vm);
@@ -1782,7 +1979,7 @@ public partial class FileTabView : UserControl
     /// <summary>
     /// Creates an editing template for enum cells (ComboBox with enum values).
     /// </summary>
-    private static IDataTemplate CreateEnumEditingTemplate(string attributeName, FieldDefinition fieldDef)
+    private static IDataTemplate CreateEnumEditingTemplate(string attributeName, FieldDefinition fieldDef, FileTabViewModel? vm = null)
     {
         return new FuncDataTemplate<EntryRowViewModel>((rowVm, _) =>
         {
@@ -1802,9 +1999,59 @@ public partial class FileTabView : UserControl
 
             foreach (var enumValue in fieldDef.EnumValues ?? [])
             {
+                object content;
+
+                // Check if enum value has an icon
+                if (!string.IsNullOrEmpty(enumValue.Icon) && vm?.IconService != null)
+                {
+                    var iconPath = vm.IconService.GetIconPath(enumValue.Icon);
+                    if (!string.IsNullOrEmpty(iconPath) && System.IO.File.Exists(iconPath))
+                    {
+                        try
+                        {
+                            var panel = new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                Spacing = 6
+                            };
+
+                            var icon = new Image
+                            {
+                                Width = 20,
+                                Height = 20,
+                                Source = new Bitmap(iconPath),
+                                VerticalAlignment = VerticalAlignment.Center
+                            };
+                            panel.Children.Add(icon);
+
+                            var text = new TextBlock
+                            {
+                                Text = enumValue.DisplayName ?? enumValue.Value,
+                                VerticalAlignment = VerticalAlignment.Center
+                            };
+                            panel.Children.Add(text);
+
+                            content = panel;
+                        }
+                        catch
+                        {
+                            // Fall back to text-only if icon loading fails
+                            content = enumValue.DisplayName ?? enumValue.Value;
+                        }
+                    }
+                    else
+                    {
+                        content = enumValue.DisplayName ?? enumValue.Value;
+                    }
+                }
+                else
+                {
+                    content = enumValue.DisplayName ?? enumValue.Value;
+                }
+
                 var item = new ComboBoxItem
                 {
-                    Content = enumValue.DisplayName ?? enumValue.Value,
+                    Content = content,
                     Tag = enumValue.Value
                 };
                 if (!string.IsNullOrEmpty(enumValue.Description))
@@ -1886,6 +2133,19 @@ public partial class FileTabView : UserControl
                 {
                     text.Text = GetDisplayName(rowVm[attributeName]);
                 };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+                };
             }
 
             border.Child = text;
@@ -1916,6 +2176,19 @@ public partial class FileTabView : UserControl
                 {
                     var newValue = rowVm[attributeName];
                     text.Text = string.IsNullOrEmpty(newValue) ? "-" : newValue;
+                };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
                 };
             }
 
@@ -1957,6 +2230,19 @@ public partial class FileTabView : UserControl
 
                     // Update cell state
                     CellStyleHelper.UpdateCellState(border, rowVm, attributeName, vm);
+                };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
                 };
             }
 
@@ -2055,20 +2341,40 @@ public partial class FileTabView : UserControl
             var selectedItem = items.FirstOrDefault(i => i.Tag?.ToString() == currentDisplayValue);
             comboBox.SelectedItem = selectedItem;
 
+            // Indirect crossrefs (sourceFile set, e.g. RaceLock -> tor_extendeditemproperties.xml)
+            // don't live on the main entry — FileSaverService.SyncChangesToXml skips crossref
+            // columns, so a bare rowVm write never reaches the sidecar. Route the write
+            // through UpdateCrossReferenceValue, matching the Edit button path.
+            var hasSourceFile = !string.IsNullOrEmpty(fieldDef.CrossReference?.SourceFile);
+            var localKeyField = fieldDef.CrossReference?.LocalKeyField ?? "id";
+
             // Handle selection change
             comboBox.SelectionChanged += (s, e) =>
             {
                 if (comboBox.SelectedItem is ComboBoxItem selectedComboItem)
                 {
-                    var newValue = selectedComboItem.Tag?.ToString() ?? "";
+                    var rawValue = selectedComboItem.Tag?.ToString() ?? "";
 
-                    // Add prefix when saving
-                    if (!string.IsNullOrEmpty(newValue) && !string.IsNullOrEmpty(prefixToAdd))
+                    if (hasSourceFile)
                     {
-                        newValue = prefixToAdd + newValue;
+                        // Indirect: write to sidecar file; sidecar stores the raw ID (no prefix).
+                        var localKey = rowVm[localKeyField] ?? "";
+                        if (!string.IsNullOrEmpty(localKey))
+                        {
+                            vm.UpdateCrossReferenceValue(attributeName, localKey, rawValue);
+                        }
+                        rowVm[attributeName] = rawValue;
                     }
-
-                    rowVm[attributeName] = newValue;
+                    else
+                    {
+                        // Direct: value lives inline on the main entry; apply prefixToAdd.
+                        var newValue = rawValue;
+                        if (!string.IsNullOrEmpty(newValue) && !string.IsNullOrEmpty(prefixToAdd))
+                        {
+                            newValue = prefixToAdd + newValue;
+                        }
+                        rowVm[attributeName] = newValue;
+                    }
                 }
             };
 
@@ -2188,6 +2494,20 @@ public partial class FileTabView : UserControl
 
                 // Initial styling
                 CellStyleHelper.UpdateCellState(border, rowVm, attributeName, vm);
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    // Select this specific cell when clicked
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+                };
 
                 // Show fill handle on hover (like Excel)
                 border.PointerEntered += (s, e) =>
@@ -2445,6 +2765,19 @@ public partial class FileTabView : UserControl
                 {
                     text.Text = rowVm[attributeName] ?? "";
                 };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+                };
             }
 
             border.Child = grid;
@@ -2601,6 +2934,19 @@ public partial class FileTabView : UserControl
                         }
                     }
                 };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+                };
             }
             else
             {
@@ -2708,6 +3054,19 @@ public partial class FileTabView : UserControl
                     }
                     // Update visibility for removed rows
                     editButton.IsVisible = !rowVm.IsRemoved;
+                };
+
+                // Cell selection click handler (Google Sheets-like behavior)
+                border.PointerPressed += (s, e) =>
+                {
+                    var rowIndex = rowVm.RowNumber - 1;
+                    vm.SelectCell(rowIndex, attributeName);
+                };
+
+                // Subscribe to cell selection changes
+                vm.CellSelected += (s, e) =>
+                {
+                    CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
                 };
             }
             else
@@ -2867,6 +3226,19 @@ public partial class FileTabView : UserControl
 
             // Subscribe to refresh events
             vm.CellRefreshRequested += (s, args) => UpdateIconDisplay();
+
+            // Cell selection click handler (Google Sheets-like behavior)
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
 
             panel.Children.Add(iconImage);
             panel.Children.Add(iconText);
@@ -3067,6 +3439,19 @@ public partial class FileTabView : UserControl
 
             // Subscribe to refresh events
             vm.CellRefreshRequested += (s, args) => UpdateBannerDisplay();
+
+            // Cell selection click handler (Google Sheets-like behavior)
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
 
             // Edit button overlay on the image container
             var editButton = new Button
@@ -3620,6 +4005,19 @@ public partial class FileTabView : UserControl
             // Subscribe to refresh events
             vm.CellRefreshRequested += (s, args) => UpdateColorDisplay();
 
+            // Cell selection click handler (Google Sheets-like behavior)
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
+
             panel.Children.Add(colorSwatch);
             panel.Children.Add(hexText);
 
@@ -3663,7 +4061,134 @@ public partial class FileTabView : UserControl
                 }
             };
 
+            // Cell selection click handler (Google Sheets-like behavior)
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
+
             border.Child = button;
+            return border;
+        });
+    }
+
+    /// <summary>
+    /// Creates a template for localization ID fields - read-only display with reset button.
+    /// </summary>
+    private static IDataTemplate CreateLocalizationIdCellTemplate(string attributeName, FieldDefinition fieldDef, FileTabViewModel vm)
+    {
+        var sourceAttribute = fieldDef.SourceAttribute ?? "name";
+        var abilityPattern = fieldDef.AbilityPattern;
+
+        return new FuncDataTemplate<EntryRowViewModel>((rowVm, _) =>
+        {
+            var border = new Border();
+            border.Classes.Add("dataCell");
+
+            if (rowVm == null)
+            {
+                return border;
+            }
+
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto")
+            };
+
+            // Get localization key from the source attribute (e.g., "name")
+            var sourceAttr = rowVm.XmlEntry.GetAttribute(sourceAttribute);
+            var localizationKey = sourceAttr?.LocalizationKey ?? "";
+
+            var textBlock = new TextBlock
+            {
+                Text = localizationKey,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(4, 0, 0, 0),
+                Foreground = new SolidColorBrush(Color.Parse("#888888")),  // Grayed out to indicate read-only
+                FontStyle = FontStyle.Italic
+            };
+            Grid.SetColumn(textBlock, 0);
+            grid.Children.Add(textBlock);
+
+            // Reset button
+            var resetButton = new Button
+            {
+                Content = "↻",
+                Padding = new Thickness(4, 0),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = Brushes.Transparent,
+                MinWidth = 24
+            };
+            ToolTip.SetTip(resetButton, "Reset to default (str_{id})");
+            Grid.SetColumn(resetButton, 1);
+            grid.Children.Add(resetButton);
+
+            resetButton.Click += (s, e) =>
+            {
+                e.Handled = true;
+
+                // Get the entry's ID
+                var entryId = rowVm.XmlEntry.Id ?? rowVm["id"];
+                if (string.IsNullOrEmpty(entryId))
+                {
+                    return;
+                }
+
+                // Generate the default localization key
+                var newKey = LocalizationHelper.GenerateKey(entryId, abilityPattern);
+
+                // Get the current raw value and update it with the new key
+                var currentSourceAttr = rowVm.XmlEntry.GetAttribute(sourceAttribute);
+                var currentRawValue = currentSourceAttr?.RawValue ?? "";
+                var newRawValue = LocalizationHelper.UpdateKey(currentRawValue, newKey);
+
+                // Update the attribute
+                rowVm.XmlEntry.SetAttributeValue(sourceAttribute, newRawValue);
+
+                // Update the display
+                textBlock.Text = newKey;
+
+                // Also update the row view model's display value for the source column
+                var (_, displayText) = LocalizationHelper.Unwrap(newRawValue);
+                rowVm[sourceAttribute] = displayText;
+
+                // Mark the document as having unsaved changes
+                vm.MarkAsModified();
+            };
+
+            // Cell selection click handler
+            border.PointerPressed += (s, e) =>
+            {
+                var rowIndex = rowVm.RowNumber - 1;
+                vm.SelectCell(rowIndex, attributeName);
+            };
+
+            // Subscribe to cell selection changes
+            vm.CellSelected += (s, e) =>
+            {
+                CellStyleHelper.UpdateCellSelection(border, rowVm, attributeName, vm);
+            };
+
+            // Subscribe to property changes to update the localization key display
+            rowVm.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == $"Item[{sourceAttribute}]" || e.PropertyName == "Item[]")
+                {
+                    var updatedAttr = rowVm.XmlEntry.GetAttribute(sourceAttribute);
+                    textBlock.Text = updatedAttr?.LocalizationKey ?? "";
+                }
+            };
+
+            border.Child = grid;
             return border;
         });
     }
@@ -4068,7 +4593,7 @@ public partial class FileTabView : UserControl
     /// <summary>
     /// Handles click on validation panel header to toggle expansion.
     /// </summary>
-    private void OnValidationHeaderClick(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    protected void OnValidationHeaderClick(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (DataContext is FileTabViewModel vm)
         {
@@ -4079,7 +4604,7 @@ public partial class FileTabView : UserControl
     /// <summary>
     /// Handles click on validation issue to navigate to that row.
     /// </summary>
-    private void OnValidationIssueClick(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    protected void OnValidationIssueClick(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (sender is Border border && border.DataContext is TORTools.Core.Validation.ValidationIssue issue)
         {

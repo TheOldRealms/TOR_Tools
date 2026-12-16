@@ -11,6 +11,7 @@
         <Setter Property="CornerRadius" Value="2"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="ClipToBounds" Value="True"/>
     </Style>
 
     <!-- Cell icon (hidden by default) -->
@@ -100,6 +101,15 @@
          ============================================ -->
     <Style Selector="Border.dataCell.saved TextBlock.cellText">
         <Setter Property="Foreground" Value="#FFA500"/>
+    </Style>
+
+    <!-- ============================================
+         Cell selected (Google Sheets-like): blue border
+         ============================================ -->
+    <Style Selector="Border.dataCell.cellSelected">
+        <Setter Property="BorderBrush" Value="#5865f2"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="Background" Value="#2a3a5a"/>
     </Style>
 
 </Styles>

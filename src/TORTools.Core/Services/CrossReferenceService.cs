@@ -4,6 +4,37 @@ using TORTools.Core.Schema;
 namespace TORTools.Core.Services;
 
 /// <summary>
+/// Result of loading all cross-references for a schema.
+/// </summary>
+public class CrossReferenceLoadResult
+{
+    /// <summary>
+    /// Cross-reference data: field name -> local key -> list of referenced values.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, List<string>>> CrossRefData { get; } = new();
+
+    /// <summary>
+    /// Source file paths: field name -> resolved file path.
+    /// </summary>
+    public Dictionary<string, string> SourcePaths { get; } = new();
+
+    /// <summary>
+    /// Available IDs for autocomplete: field name -> list of valid IDs.
+    /// </summary>
+    public Dictionary<string, List<string>> AvailableIds { get; } = new();
+
+    /// <summary>
+    /// Display names for IDs: field name -> ID -> display name.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, string>> DisplayNames { get; } = new();
+
+    /// <summary>
+    /// Descriptions for IDs: field name -> ID -> description.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, string>> Descriptions { get; } = new();
+}
+
+/// <summary>
 /// Service for loading and querying cross-reference data between XML files.
 /// </summary>
 public class CrossReferenceService
@@ -103,7 +134,7 @@ public class CrossReferenceService
 
         if (!File.Exists(sourceFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Source file not found: {sourceFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Source file not found: {sourceFilePath}");
             return result;
         }
 
@@ -132,7 +163,7 @@ public class CrossReferenceService
                 }
             }
 
-            Console.WriteLine($"[CrossReferenceService] Loaded {result.Count} cross-references from {Path.GetFileName(sourceFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Loaded {result.Count} cross-references from {Path.GetFileName(sourceFilePath)}");
 
             lock (_cacheLock)
             {
@@ -141,7 +172,7 @@ public class CrossReferenceService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error loading {sourceFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error loading {sourceFilePath}: {ex.Message}");
         }
 
         return result;
@@ -202,7 +233,7 @@ public class CrossReferenceService
 
         if (!File.Exists(sourceFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Source file not found for reverse lookup: {sourceFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Source file not found for reverse lookup: {sourceFilePath}");
             return result;
         }
 
@@ -248,7 +279,7 @@ public class CrossReferenceService
                 }
             }
 
-            Console.WriteLine($"[CrossReferenceService] Loaded {result.Count} reverse cross-references from {Path.GetFileName(sourceFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Loaded {result.Count} reverse cross-references from {Path.GetFileName(sourceFilePath)}");
 
             lock (_cacheLock)
             {
@@ -257,7 +288,7 @@ public class CrossReferenceService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error loading reverse refs from {sourceFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error loading reverse refs from {sourceFilePath}: {ex.Message}");
         }
 
         return result;
@@ -276,7 +307,7 @@ public class CrossReferenceService
     {
         if (!File.Exists(sourceFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Cannot update - source file not found: {sourceFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Cannot update - source file not found: {sourceFilePath}");
             return false;
         }
 
@@ -323,7 +354,7 @@ public class CrossReferenceService
                 targetEntry = new XElement(entryName);
                 targetEntry.SetAttributeValue(config.SourceKeyField, localKey);
                 root.Add(targetEntry);
-                Console.WriteLine($"[CrossReferenceService] Created new entry for {localKey}");
+                Console.Error.WriteLine($"[CrossReferenceService] Created new entry for {localKey}");
             }
 
             // Handle attribute path differently from element path
@@ -387,8 +418,8 @@ public class CrossReferenceService
 
             // Save with proper formatting based on compactFormat parameter
             SaveDocument(doc, sourceFilePath, compactFormat);
-            Console.WriteLine($"[CrossReferenceService] Saved file to: {sourceFilePath}");
-            Console.WriteLine($"[CrossReferenceService] Updated {localKey} with {newValues.Count} values in {Path.GetFileName(sourceFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Saved file to: {sourceFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Updated {localKey} with {newValues.Count} values in {Path.GetFileName(sourceFilePath)}");
 
             // Clear cache to force reload
             ClearCache();
@@ -397,9 +428,125 @@ public class CrossReferenceService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error updating {sourceFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error updating {sourceFilePath}: {ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Migrates inline linkedField attribute values on the main document to the sidecar
+    /// file(s) before save strips them. Covers the open-save-no-edit data-loss scenario:
+    /// 144+ armor entries in tor_armors.xml carried inline RaceLock attributes, and a
+    /// save would strip them without writing them anywhere, silently losing the value.
+    ///
+    /// Rules:
+    /// - Only attribute-path crossRefs (sourceValuePath "@AttrName") are migrated.
+    ///   Element-path crossRefs (e.g. "ItemTraits/ItemTrait") have no inline form.
+    /// - Sidecar wins on conflict: if the sidecar already has a non-empty value for the
+    ///   key/attribute, the inline value is NOT overwritten (a prior UI edit beats a
+    ///   stale inline value).
+    /// - All linkedFields sharing one sidecar file are migrated in one load/save pass
+    ///   to avoid O(N) disk churn on big files like tor_extendeditemproperties.xml.
+    ///
+    /// Returns the total number of (entry, field) pairs migrated.
+    /// </summary>
+    public int MigrateInlineLinkedFields(
+        IReadOnlyList<Models.XmlEntry> entries,
+        Schema.SchemaDefinition schema,
+        string baseDir,
+        FilePathResolver filePathResolver)
+    {
+        if (schema.Fields == null || schema.Fields.Count == 0) return 0;
+
+        var linkedFieldsBySource = schema.Fields
+            .Where(kvp => kvp.Value.Type == "crossReference"
+                          && kvp.Value.CrossReference != null
+                          && !string.IsNullOrEmpty(kvp.Value.CrossReference.SourceFile)
+                          && kvp.Value.CrossReference.SourceValuePath != null
+                          && kvp.Value.CrossReference.SourceValuePath.StartsWith("@"))
+            .GroupBy(kvp => kvp.Value.CrossReference!.SourceFile!, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (linkedFieldsBySource.Count == 0) return 0;
+
+        var totalMigrated = 0;
+
+        foreach (var group in linkedFieldsBySource)
+        {
+            var sourceFileName = group.Key;
+            var sourcePath = filePathResolver.FindSourceFile(baseDir, sourceFileName);
+            if (sourcePath == null)
+            {
+                Console.Error.WriteLine($"[MigrateInline] Source file not found: {sourceFileName}");
+                continue;
+            }
+
+            XDocument sidecarDoc;
+            try { sidecarDoc = XDocument.Load(sourcePath, LoadOptions.PreserveWhitespace); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[MigrateInline] Failed to load {sourcePath}: {ex.Message}");
+                continue;
+            }
+            var sidecarRoot = sidecarDoc.Root;
+            if (sidecarRoot == null) continue;
+
+            var sidecarEntryName = sidecarRoot.Elements().FirstOrDefault()?.Name.LocalName
+                                   ?? "ExtendedItemObjectProperties";
+            var modified = false;
+
+            foreach (var fieldKvp in group)
+            {
+                var fieldName = fieldKvp.Key;
+                var config = fieldKvp.Value.CrossReference!;
+                var sidecarAttrName = config.SourceValuePath.Substring(1);
+                var localKeyField = string.IsNullOrEmpty(config.LocalKeyField) ? "id" : config.LocalKeyField;
+                var sourceKeyField = config.SourceKeyField;
+
+                // Build lookup of existing sidecar entries keyed by SourceKeyField.
+                var existingEntries = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+                foreach (var el in sidecarRoot.Elements())
+                {
+                    var k = el.Attribute(sourceKeyField)?.Value;
+                    if (!string.IsNullOrEmpty(k)) existingEntries[k] = el;
+                }
+
+                foreach (var entry in entries)
+                {
+                    var inlineValue = entry.OriginalElement.Attribute(fieldName)?.Value?.Trim();
+                    if (string.IsNullOrEmpty(inlineValue)) continue;
+
+                    var localKey = entry.GetAttributeValue(localKeyField);
+                    if (string.IsNullOrEmpty(localKey)) continue;
+
+                    if (existingEntries.TryGetValue(localKey, out var existing))
+                    {
+                        var existingVal = existing.Attribute(sidecarAttrName)?.Value?.Trim();
+                        if (!string.IsNullOrEmpty(existingVal)) continue; // sidecar wins
+                        existing.SetAttributeValue(sidecarAttrName, inlineValue);
+                    }
+                    else
+                    {
+                        var newEl = new XElement(sidecarEntryName);
+                        newEl.SetAttributeValue(sourceKeyField, localKey);
+                        newEl.SetAttributeValue(sidecarAttrName, inlineValue);
+                        sidecarRoot.Add(newEl);
+                        existingEntries[localKey] = newEl;
+                    }
+                    modified = true;
+                    totalMigrated++;
+                }
+            }
+
+            if (modified)
+            {
+                SaveDocument(sidecarDoc, sourcePath, compactFormat: true);
+                Console.Error.WriteLine($"[MigrateInline] {sourceFileName}: migrated entries to sidecar");
+            }
+        }
+
+        if (totalMigrated > 0) ClearCache();
+        return totalMigrated;
     }
 
     /// <summary>
@@ -569,7 +716,7 @@ public class CrossReferenceService
 
         if (!File.Exists(targetFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Target file not found for keys: {targetFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Target file not found for keys: {targetFilePath}");
             return result;
         }
 
@@ -589,7 +736,7 @@ public class CrossReferenceService
                 }
             }
 
-            Console.WriteLine($"[CrossReferenceService] Loaded {result.Count} target keys from {Path.GetFileName(targetFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Loaded {result.Count} target keys from {Path.GetFileName(targetFilePath)}");
 
             // Cache as dictionary for consistent cache format
             lock (_cacheLock)
@@ -599,7 +746,7 @@ public class CrossReferenceService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error loading keys from {targetFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error loading keys from {targetFilePath}: {ex.Message}");
         }
 
         return result;
@@ -619,7 +766,7 @@ public class CrossReferenceService
 
         if (!File.Exists(targetFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Target file not found for display names: {targetFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Target file not found for display names: {targetFilePath}");
             return displayNames;
         }
 
@@ -638,11 +785,11 @@ public class CrossReferenceService
                 }
             }
 
-            Console.WriteLine($"[CrossReferenceService] Loaded {displayNames.Count} display names from {Path.GetFileName(targetFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Loaded {displayNames.Count} display names from {Path.GetFileName(targetFilePath)}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error loading display names from {targetFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error loading display names from {targetFilePath}: {ex.Message}");
         }
 
         return displayNames;
@@ -682,7 +829,7 @@ public class CrossReferenceService
 
         if (!File.Exists(targetFilePath))
         {
-            Console.WriteLine($"[CrossReferenceService] Target file not found for descriptions: {targetFilePath}");
+            Console.Error.WriteLine($"[CrossReferenceService] Target file not found for descriptions: {targetFilePath}");
             return descriptions;
         }
 
@@ -702,13 +849,160 @@ public class CrossReferenceService
                 }
             }
 
-            Console.WriteLine($"[CrossReferenceService] Loaded {descriptions.Count} descriptions from {Path.GetFileName(targetFilePath)}");
+            Console.Error.WriteLine($"[CrossReferenceService] Loaded {descriptions.Count} descriptions from {Path.GetFileName(targetFilePath)}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[CrossReferenceService] Error loading descriptions from {targetFilePath}: {ex.Message}");
+            Console.Error.WriteLine($"[CrossReferenceService] Error loading descriptions from {targetFilePath}: {ex.Message}");
         }
 
         return descriptions;
+    }
+
+    /// <summary>
+    /// Orchestrates loading all cross-references for a schema.
+    /// Iterates through schema fields, resolves file paths, and loads all cross-reference data.
+    /// </summary>
+    /// <param name="filePath">The path to the current file being edited</param>
+    /// <param name="schema">The schema definition for the file</param>
+    /// <param name="filePathResolver">Resolver for finding source files</param>
+    /// <returns>A result object containing all cross-reference data</returns>
+    public CrossReferenceLoadResult LoadAllCrossReferences(
+        string filePath,
+        SchemaDefinition? schema,
+        FilePathResolver filePathResolver)
+    {
+        var result = new CrossReferenceLoadResult();
+
+        if (schema == null) return result;
+
+        var baseDir = Path.GetDirectoryName(filePath);
+        if (string.IsNullOrEmpty(baseDir)) return result;
+
+        foreach (var kvp in schema.Fields)
+        {
+            var fieldName = kvp.Key;
+            var fieldDef = kvp.Value;
+
+            if (fieldDef.CrossReference == null) continue;
+
+            var config = fieldDef.CrossReference;
+
+            if (string.IsNullOrEmpty(config.SourceFile))
+            {
+                // Direct cross-reference: load available IDs from target file
+                LoadDirectCrossReference(fieldName, config, baseDir, filePathResolver, result);
+            }
+            else
+            {
+                // Indirect cross-reference: load from mapping file
+                LoadIndirectCrossReference(fieldName, fieldDef, config, baseDir, filePathResolver, result);
+            }
+        }
+
+        return result;
+    }
+
+    private void LoadDirectCrossReference(
+        string fieldName,
+        CrossReferenceConfig config,
+        string baseDir,
+        FilePathResolver filePathResolver,
+        CrossReferenceLoadResult result)
+    {
+        var targetFilePath = filePathResolver.FindSourceFile(baseDir, config.TargetFile);
+        if (targetFilePath == null || string.IsNullOrEmpty(config.TargetKeyField))
+        {
+            Console.Error.WriteLine($"[CrossRef] Target file not found for direct crossref: {config.TargetFile}");
+            return;
+        }
+
+        var availableIds = LoadTargetKeys(targetFilePath, config.TargetKeyField);
+        result.AvailableIds[fieldName] = availableIds;
+        Console.Error.WriteLine($"[CrossRef] Loaded {availableIds.Count} available IDs for direct crossref {fieldName} from {config.TargetFile}");
+
+        // Load display names if configured
+        if (!string.IsNullOrEmpty(config.TargetDisplayField))
+        {
+            var displayNames = LoadTargetDisplayNames(targetFilePath, config.TargetKeyField, config.TargetDisplayField);
+            if (displayNames.Count > 0)
+            {
+                result.DisplayNames[fieldName] = displayNames;
+                Console.Error.WriteLine($"[CrossRef] Loaded {displayNames.Count} display names for {fieldName}");
+            }
+        }
+    }
+
+    private void LoadIndirectCrossReference(
+        string fieldName,
+        FieldDefinition fieldDef,
+        CrossReferenceConfig config,
+        string baseDir,
+        FilePathResolver filePathResolver,
+        CrossReferenceLoadResult result)
+    {
+        var sourceFilePath = filePathResolver.FindSourceFile(baseDir, config.SourceFile);
+        if (sourceFilePath == null)
+        {
+            Console.Error.WriteLine($"[CrossRef] Source file not found: {config.SourceFile}");
+            return;
+        }
+
+        Dictionary<string, List<string>> crossRefData;
+
+        if (fieldDef.Type == "reverseCrossReference")
+        {
+            crossRefData = LoadReverseCrossReferences(sourceFilePath, config);
+            Console.Error.WriteLine($"[CrossRef] Loaded {crossRefData.Count} reverse references for {fieldName} from {config.SourceFile}");
+        }
+        else
+        {
+            crossRefData = LoadCrossReferences(sourceFilePath, config);
+            Console.Error.WriteLine($"[CrossRef] Loaded {crossRefData.Count} references for {fieldName} from {config.SourceFile}");
+
+            // For editable cross-references, load available target IDs
+            var targetFilePath = filePathResolver.FindSourceFile(baseDir, config.TargetFile);
+            if (targetFilePath != null && !string.IsNullOrEmpty(config.TargetKeyField))
+            {
+                var availableIds = LoadTargetKeys(targetFilePath, config.TargetKeyField);
+                result.AvailableIds[fieldName] = availableIds;
+                Console.Error.WriteLine($"[CrossRef] Loaded {availableIds.Count} available IDs for {fieldName} autocomplete");
+
+                var descriptions = LoadTargetDescriptions(targetFilePath, config.TargetKeyField);
+                if (descriptions.Count > 0)
+                {
+                    result.Descriptions[fieldName] = descriptions;
+                    Console.Error.WriteLine($"[CrossRef] Loaded {descriptions.Count} descriptions for {fieldName}");
+                }
+
+                // Load display names if configured (for dropdown display)
+                if (!string.IsNullOrEmpty(config.TargetDisplayField))
+                {
+                    var displayNames = LoadTargetDisplayNames(targetFilePath, config.TargetKeyField, config.TargetDisplayField);
+                    if (displayNames.Count > 0)
+                    {
+                        result.DisplayNames[fieldName] = displayNames;
+                        Console.Error.WriteLine($"[CrossRef] Loaded {displayNames.Count} display names for {fieldName}");
+                    }
+                }
+            }
+        }
+
+        result.CrossRefData[fieldName] = crossRefData;
+        result.SourcePaths[fieldName] = sourceFilePath;
+    }
+
+    /// <summary>
+    /// Refreshes all cross-references by clearing cache and reloading.
+    /// </summary>
+    public CrossReferenceLoadResult RefreshAllCrossReferences(
+        string filePath,
+        SchemaDefinition? schema,
+        FilePathResolver filePathResolver)
+    {
+        ClearCache();
+        var fileName = Path.GetFileName(filePath);
+        Console.Error.WriteLine($"[CrossRef] Refreshing cross-references for {fileName}");
+        return LoadAllCrossReferences(filePath, schema, filePathResolver);
     }
 }

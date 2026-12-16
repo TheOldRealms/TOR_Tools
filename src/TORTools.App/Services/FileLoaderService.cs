@@ -393,10 +393,9 @@ public class FileLoaderService
                 int variationIndex = 1;
                 foreach (var variation in variations)
                 {
-                    var isCivilian = variation.GetAttributeValue("civilian")?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-
-                    // Skip civilian variations - they will be auto-generated on save
-                    if (isCivilian) continue;
+                    // Skip civilian variants (both the vanilla equipmentType="Civilian" shape
+                    // and the legacy civilian="true" marker) — they're auto-regenerated on save.
+                    if (FileSaverService.IsCivilianEquipmentSet(variation.OriginalElement)) continue;
 
                     // Extract equipment from this variation
                     var equipment = new Dictionary<string, string>();
@@ -480,10 +479,16 @@ public class FileLoaderService
             .Select(f => f.Key)
             .ToList();
 
+        // Debug: show all fields including hidden status
+        foreach (var field in context.Schema.Fields)
+        {
+            Console.WriteLine($"[DiscoverColumns] Field: {field.Key}, Hidden: {field.Value.Hidden}, Type: {field.Value.Type}");
+        }
+
         context.ColumnNames.Clear();
         context.ColumnNames.AddRange(orderedFields);
 
-        Console.WriteLine($"[DiscoverColumns] Discovered {context.ColumnNames.Count} columns from schema");
+        Console.WriteLine($"[DiscoverColumns] Discovered {context.ColumnNames.Count} columns from schema: {string.Join(", ", orderedFields)}");
     }
 
     /// <summary>
@@ -523,8 +528,15 @@ public class FileLoaderService
             var fieldDef = context.Schema?.GetField(columnName);
             string? value = null;
 
+            // Check if this is a localizationId field (virtual field extracting key from source attribute)
+            if (fieldDef?.Type == "localizationId")
+            {
+                var sourceAttribute = fieldDef.SourceAttribute ?? "name";
+                var sourceAttr = entry.GetAttribute(sourceAttribute);
+                value = sourceAttr?.LocalizationKey ?? "";
+            }
             // Check if this is a tagList field
-            if (fieldDef?.TagList != null)
+            else if (fieldDef?.TagList != null)
             {
                 var tagConfig = fieldDef.TagList;
                 value = entry.GetTagList(
@@ -560,8 +572,15 @@ public class FileLoaderService
                 var fieldDef = context.Schema.GetField(fieldName);
                 string? value = null;
 
+                // Check if this is a localizationId field
+                if (fieldDef?.Type == "localizationId")
+                {
+                    var sourceAttribute = fieldDef.SourceAttribute ?? "name";
+                    var sourceAttr = entry.GetAttribute(sourceAttribute);
+                    value = sourceAttr?.LocalizationKey ?? "";
+                }
                 // Check if this is a tagList field
-                if (fieldDef?.TagList != null)
+                else if (fieldDef?.TagList != null)
                 {
                     var tagConfig = fieldDef.TagList;
                     value = entry.GetTagList(
