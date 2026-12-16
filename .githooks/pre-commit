@@ -1,0 +1,47 @@
+#!/bin/sh
+# Rebuilds all four release bundles and stages them into this commit whenever
+# the commit touches src/ or schemas/, so the committed binaries never go stale.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Skip for one commit:     SKIP_RELEASE=1 git commit ...
+#
+# Note: the build uses the working tree, not just the staged changes. If you
+# commit only part of your work, the bundles will still include the rest.
+
+if [ -n "$SKIP_RELEASE" ]; then
+  exit 0
+fi
+
+if ! git diff --cached --name-only | grep -qE '^(src|schemas)/'; then
+  exit 0
+fi
+
+if ! command -v dotnet >/dev/null 2>&1; then
+  echo "pre-commit: src/ or schemas/ changed, but 'dotnet' isn't on PATH, so the" >&2
+  echo "release bundles can't be rebuilt. Install the .NET SDK, or commit with" >&2
+  echo "SKIP_RELEASE=1 to skip the rebuild." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+cd "$root" || exit 1
+
+echo "pre-commit: src/ or schemas/ changed, rebuilding release bundles (SKIP_RELEASE=1 to skip)..." >&2
+if ! bash scripts/build-release.sh >&2; then
+  echo "pre-commit: release build failed; commit aborted." >&2
+  exit 1
+fi
+
+git add -A release release-mcp release-linux release-linux-mcp || exit 1
+
+# Windows checkouts don't record the executable bit, so set it in the index
+# for the files Linux users run directly.
+for f in TOR_Tools.sh \
+         release-linux/TORTools.App release-linux/createdump \
+         release-linux-mcp/TORTools.Mcp.Host release-linux-mcp/createdump; do
+  if [ -f "$f" ]; then
+    git update-index --chmod=+x "$f"
+  fi
+done
+
+exit 0

@@ -28,3 +28,7 @@ release-linux-mcp/*.so filter=lfs diff=lfs merge=lfs -text
 release-linux-mcp/*.so.* filter=lfs diff=lfs merge=lfs -text
 release-linux-mcp/createdump filter=lfs diff=lfs merge=lfs -text
 release-linux-mcp/TORTools.Mcp.Host filter=lfs diff=lfs merge=lfs -text
+
+# Shell scripts and git hooks must keep LF endings (bash breaks on CRLF)
+*.sh text eol=lf
+.githooks/* text eol=lf
