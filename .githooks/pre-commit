@@ -1,0 +1,73 @@
+#!/bin/sh
+# Rebuilds all four release bundles and stages them into this commit whenever
+# the commit touches src/ or schemas/, so the committed binaries never go stale.
+#
+# Enabled automatically by the first build (Directory.Build.props), or by hand:
+#                          git config core.hooksPath .githooks
+# Skip for one commit:     SKIP_RELEASE=1 git commit ...
+#
+# The build reads files from disk, so the hook refuses to run while src/ or
+# schemas/ hold changes that aren't part of this commit; otherwise the bundles
+# would contain code the commit doesn't.
+
+if [ -n "$SKIP_RELEASE" ]; then
+  exit 0
+fi
+
+if ! git diff --cached --name-only | grep -qE '^(src|schemas)/'; then
+  exit 0
+fi
+
+# Edited tracked files that aren't staged.
+unstaged=$(git diff --name-only -- src schemas)
+# New files the build would pick up but the commit doesn't include. Hidden
+# folders are skipped, as .NET skips them too.
+untracked=$(git ls-files --others --exclude-standard -- src schemas \
+  | grep -E '\.(cs|axaml|xaml|json|resx|csproj|props|targets)$' \
+  | grep -vE '(^|/)\.[^/]+/')
+
+if [ -n "$unstaged$untracked" ]; then
+  {
+    echo "pre-commit: src/ or schemas/ have changes that aren't part of this commit."
+    echo "The release bundles are built from disk, so they would include them."
+    echo
+    [ -n "$unstaged" ] && echo "Edited but not staged:" && echo "$unstaged" | sed 's/^/  /'
+    [ -n "$untracked" ] && echo "New files not added:" && echo "$untracked" | sed 's/^/  /'
+    echo
+    echo "Stage them (git add), or set them aside until after the commit:"
+    [ -n "$unstaged" ] && echo "  edits:     git stash push --keep-index -- src schemas"
+    [ -n "$untracked" ] && echo "  new files: move them out of src/ and schemas/ for now"
+    echo "Or skip the rebuild for this commit: SKIP_RELEASE=1 git commit ..."
+  } >&2
+  exit 1
+fi
+
+if ! command -v dotnet >/dev/null 2>&1; then
+  echo "pre-commit: src/ or schemas/ changed, but 'dotnet' isn't on PATH, so the" >&2
+  echo "release bundles can't be rebuilt. Install the .NET SDK, or commit with" >&2
+  echo "SKIP_RELEASE=1 to skip the rebuild." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+cd "$root" || exit 1
+
+echo "pre-commit: src/ or schemas/ changed, rebuilding release bundles (SKIP_RELEASE=1 to skip)..." >&2
+if ! bash scripts/build-release.sh >&2; then
+  echo "pre-commit: release build failed; commit aborted." >&2
+  exit 1
+fi
+
+git add -A release release-mcp release-linux release-linux-mcp || exit 1
+
+# Windows checkouts don't record the executable bit, so set it in the index
+# for the files Linux users run directly.
+for f in TOR_Tools.sh \
+         release-linux/TORTools.App release-linux/createdump \
+         release-linux-mcp/TORTools.Mcp.Host release-linux-mcp/createdump; do
+  if [ -f "$f" ]; then
+    git update-index --chmod=+x "$f"
+  fi
+done
+
+exit 0

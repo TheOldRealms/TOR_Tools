@@ -182,13 +182,13 @@
       "nested": true,
       "nestedPath": "skill[@id='Spellcraft']/@value"
     },
-    "Berserk": {
-      "displayName": "Berserk",
+    "DualWielding": {
+      "displayName": "Dual Wielding",
       "type": "string",
       "order": 31,
       "width": 75,
       "nested": true,
-      "nestedPath": "skill[@id='Berserk']/@value"
+      "nestedPath": "skill[@id='DualWielding']/@value"
     },
     "UsedBy": {
       "displayName": "Used By",

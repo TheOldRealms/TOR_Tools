@@ -23,6 +23,15 @@ dotnet run --project src/TORTools.App/TORTools.App.csproj
 # Use build-release.bat on Windows, or:
 dotnet publish src/TORTools.App/TORTools.App.csproj -c Release -r win-x64 --self-contained true -o release
 
+# Build all four release bundles (release/, release-mcp/, release-linux/, release-linux-mcp/)
+# Works from Git Bash on Windows or on Linux; pass folder names to build a subset
+bash scripts/build-release.sh
+
+# Repo git hooks live in .githooks/ (pre-commit rebuilds the bundles when
+# src/ or schemas/ change; also carries the Git LFS hooks). The first build
+# turns them on via Directory.Build.props; by hand: git config core.hooksPath .githooks
+# Skip the rebuild for one commit: SKIP_RELEASE=1 git commit ...
+
 # Run the pre-built release (no SDK needed)
 # Double-click TOR_Tools.bat or release/TORTools.App.exe
 
