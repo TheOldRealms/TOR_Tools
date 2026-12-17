@@ -348,9 +348,10 @@ Applies to every project. It does two things:
     (edited-but-unstaged files, or new code files not added), because the build reads from
     disk. It suggests `git stash push --keep-index -- src schemas`.
   - Needs `dotnet` (the SDK, not just the runtime) on the PATH.
+  - Runs the tests (`dotnet test tests/TORTools.Core.Tests`) and stops the commit if any fail.
   - Runs `scripts/build-release.sh`, stages all four folders, and marks the Linux programs
     and `TOR_Tools.sh` as executable.
-  - Skip once: `SKIP_RELEASE=1 git commit ...`
+  - Skip once (tests and rebuild): `SKIP_RELEASE=1 git commit ...`
 - **`pre-push`, `post-checkout`, `post-commit`, `post-merge`**: the standard Git LFS hooks.
 
 The full story is in [`docs/release-pipeline.pdf`](docs/release-pipeline.pdf).
