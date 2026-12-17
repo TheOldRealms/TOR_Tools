@@ -32,6 +32,10 @@ bash scripts/build-release.sh
 # turns them on via Directory.Build.props; by hand: git config core.hooksPath .githooks
 # Skip the rebuild for one commit: SKIP_RELEASE=1 git commit ...
 
+# The .NET runtime bundled into the release folders is pinned by
+# RuntimeFrameworkVersion in Directory.Build.props. Raise it deliberately,
+# then rebuild all four bundles in the same commit.
+
 # Run the pre-built release (no SDK needed)
 # Double-click TOR_Tools.bat or release/TORTools.App.exe
 
