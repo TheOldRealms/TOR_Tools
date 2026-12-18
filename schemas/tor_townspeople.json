@@ -58,8 +58,9 @@
       "order": 10,
       "width": 320,
       "nested": true,
-      "nestedPath": "Equipments/EquipmentSet/@id",
-      "delimiter": ", "
+      "nestedPath": "Equipments/EquipmentSet[1]/@id",
+      "delimiter": ", ",
+      "pairedCivilianVariant": true
     }
   }
 }
