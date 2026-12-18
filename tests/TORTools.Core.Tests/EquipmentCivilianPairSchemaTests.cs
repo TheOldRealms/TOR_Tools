@@ -8,8 +8,8 @@ using TORTools.Core.Schema;
 namespace TORTools.Core.Tests;
 
 /// <summary>
-/// Bannerlord dresses a hero in default clothes when its &lt;Equipments&gt; block
-/// has no &lt;EquipmentSet equipmentType="Civilian"/&gt;. Every schema column that
+/// Bannerlord dresses a hero in default clothes when its Equipments block
+/// has no EquipmentSet with equipmentType="Civilian". Every schema column that
 /// writes an NPC's equipment set must therefore go through the civilian-pair
 /// writer, so a newly added row (lord, companion template, townsperson) gets
 /// both sets. Pins the schema side of that: tor_charactertemplates and
