@@ -1,5 +1,17 @@
 <Project>
   <!--
+    Fixes the .NET runtime that gets bundled into the self-contained release
+    folders. Without this, each build bundles whatever runtime the builder's
+    SDK happens to ship, so a .NET patch on one machine rewrites ~900 files.
+    Raise this number on purpose (and rebuild all four bundles) to update.
+    Only applies to self-contained builds; dotnet build/run/test use the
+    machine's installed runtime as before.
+  -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true'">
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+  </PropertyGroup>
+
+  <!--
     Turns on the repo's git hooks (.githooks/) for this clone the first time
     anyone builds, so nobody has to remember `git config core.hooksPath`.
     Git can't do this itself: hooks are never enabled by cloning.
