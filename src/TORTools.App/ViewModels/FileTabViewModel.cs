@@ -1110,7 +1110,8 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         var nestedPath = (fieldDef?.Nested == true) ? fieldDef.NestedPath : null;
 
         // Create and execute an edit command
-        var command = new CellEditCommand(rowVm, e.ColumnName, e.OldValue, e.NewValue, nestedPath);
+        var command = new CellEditCommand(rowVm, e.ColumnName, e.OldValue, e.NewValue, nestedPath,
+            pairedCivilianVariant: fieldDef?.PairedCivilianVariant == true);
 
         // Sync the XmlEntry with the new value immediately
         // (AlreadyExecutedCommand skips Execute() on first call, so we must sync here)
