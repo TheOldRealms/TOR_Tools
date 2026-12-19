@@ -179,8 +179,9 @@
       "order": 16,
       "width": 300,
       "nested": true,
-      "nestedPath": "Equipments/EquipmentSet/@id",
-      "delimiter": ", "
+      "nestedPath": "Equipments/EquipmentSet[1]/@id",
+      "delimiter": ", ",
+      "pairedCivilianVariant": true
     },
     "ext_Attributes": {
       "displayName": "Attributes",

@@ -16,16 +16,19 @@ public class CellEditCommand : IEditCommand
     private readonly string _oldValue;
     private readonly string _newValue;
     private readonly string? _nestedPath;
+    private readonly bool _pairedCivilianVariant;
 
     public string Description => $"Edit {_columnName}";
 
-    public CellEditCommand(EntryRowViewModel rowVm, string columnName, string oldValue, string newValue, string? nestedPath = null)
+    public CellEditCommand(EntryRowViewModel rowVm, string columnName, string oldValue, string newValue,
+        string? nestedPath = null, bool pairedCivilianVariant = false)
     {
         _rowVm = rowVm;
         _columnName = columnName;
         _oldValue = oldValue;
         _newValue = newValue;
         _nestedPath = nestedPath;
+        _pairedCivilianVariant = pairedCivilianVariant;
     }
 
     public void Execute()
@@ -45,7 +48,12 @@ public class CellEditCommand : IEditCommand
         // Handle nested fields
         if (!string.IsNullOrEmpty(_nestedPath))
         {
-            _rowVm.XmlEntry.SetNestedValue(_nestedPath, value);
+            // Equipment set columns keep the civilian set in step on undo/redo too,
+            // the same way FileTabViewModel.SyncXmlEntry does for the first edit.
+            if (_pairedCivilianVariant)
+                _rowVm.XmlEntry.SetEquipmentRosterWithCivilianPair(value);
+            else
+                _rowVm.XmlEntry.SetNestedValue(_nestedPath, value);
             return;
         }
 
