@@ -44,4 +44,9 @@ public class XmlFileInfo
     /// Last modified time.
     /// </summary>
     public DateTime LastModified { get; init; }
+
+    /// <summary>
+    /// Set when TOR_Core lists this file as having no XSD: its format cannot be guaranteed.
+    /// </summary>
+    public Schema.NoXsdEntry? NoXsd { get; init; }
 }

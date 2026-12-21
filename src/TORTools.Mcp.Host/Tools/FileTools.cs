@@ -39,7 +39,8 @@ public class FileTools(IDocumentStore documentStore)
                 {
                     FileName = f.FileName,
                     DisplayName = f.DisplayName,
-                    Repository = f.Repository
+                    Repository = f.Repository,
+                    Warning = f.NoXsd?.Warning
                 }).ToList()
             })
             .ToList();
@@ -60,10 +61,14 @@ public class FileTools(IDocumentStore documentStore)
         var schema = documentStore.GetSchema(file);
         if (schema == null)
         {
+            var noXsd = documentStore.GetAvailableFiles()
+                .FirstOrDefault(f => f.NoXsd != null && f.FileName.Equals(file, StringComparison.OrdinalIgnoreCase))?.NoXsd;
             return new GetSchemaResult
             {
                 Found = false,
-                Error = $"No schema found for '{file}'. Use list_files to see available files."
+                Error = noXsd != null
+                    ? $"No schema for '{file}'. {noXsd.Warning}"
+                    : $"No schema found for '{file}'. Use list_files to see available files."
             };
         }
 
@@ -149,6 +154,11 @@ public class FileInfoDto
 
     [JsonPropertyName("repository")]
     public string Repository { get; set; } = "";
+
+    /// <summary>Set for a file with no XSD: its format cannot be guaranteed.</summary>
+    [JsonPropertyName("warning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; set; }
 }
 
 public class GetSchemaResult

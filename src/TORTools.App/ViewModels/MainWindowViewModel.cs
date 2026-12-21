@@ -248,7 +248,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
             foreach (var file in catalog.Files)
             {
-                var fileNode = new FileNode(file.DisplayName, file.FilePath, file.Repository);
+                var fileNode = new FileNode(file.DisplayName, file.FilePath, file.Repository, file.NoXsd);
                 fileNode.FileOpened += OnFileNodeOpened;
                 catalogNode.Files.Add(fileNode);
             }
@@ -311,6 +311,11 @@ public partial class MainWindowViewModel : ViewModelBase
 
         // Subscribe to cross-reference navigation events
         newTab.NavigateToCrossReference += OnNavigateToCrossReference;
+
+        // A file with no XSD has no schema either: show why, in place of the "no schema" error
+        var noXsd = Catalogs.OfType<CatalogNode>().SelectMany(c => c.Files).FirstOrDefault(f => f.FilePath == filePath)?.NoXsd;
+        if (noXsd != null)
+            newTab.ShowNoXsdWarning(noXsd);
 
         OpenTabs.Add(newTab);
         ActiveTab = newTab;
@@ -1000,13 +1005,22 @@ public partial class FileNode : ObservableObject
     public string FilePath { get; }
     public string Repository { get; }
 
+    /// <summary>Set when TOR_Core lists this file as having no XSD.</summary>
+    public NoXsdEntry? NoXsd { get; }
+
+    public bool HasNoXsd => NoXsd != null;
+
+    /// <summary>The tree tooltip: the no-XSD warning, or null for no tooltip.</summary>
+    public string? NoXsdWarning => NoXsd?.Warning;
+
     public event EventHandler<string>? FileOpened;
 
-    public FileNode(string displayName, string filePath, string repository)
+    public FileNode(string displayName, string filePath, string repository, NoXsdEntry? noXsd = null)
     {
         DisplayName = displayName;
         FilePath = filePath;
         Repository = repository;
+        NoXsd = noXsd;
     }
 
     [RelayCommand]

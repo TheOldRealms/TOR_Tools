@@ -254,16 +254,18 @@ public class WorkspaceService : IWorkspaceService
         }
 
         // Then scan other repositories, skipping files that exist in TORTools/data
+        var noXsd = Schema.NoXsdList.Load(config);
+
         if (!string.IsNullOrEmpty(config.TorCorePath))
-            files.AddRange(ScanRepository(config.TorCorePath, "TOR_Core")
+            files.AddRange(ScanRepository(config.TorCorePath, "TOR_Core", noXsd)
                 .Where(f => !toolDataFiles.Contains(f.FileName)));
 
         if (!string.IsNullOrEmpty(config.TorArmoryPath))
-            files.AddRange(ScanRepository(config.TorArmoryPath, "TOR_Armory")
+            files.AddRange(ScanRepository(config.TorArmoryPath, "TOR_Armory", noXsd)
                 .Where(f => !toolDataFiles.Contains(f.FileName)));
 
         if (!string.IsNullOrEmpty(config.TorEnvironmentPath))
-            files.AddRange(ScanRepository(config.TorEnvironmentPath, "TOR_Environment")
+            files.AddRange(ScanRepository(config.TorEnvironmentPath, "TOR_Environment", noXsd)
                 .Where(f => !toolDataFiles.Contains(f.FileName)));
 
         return files;
@@ -316,7 +318,7 @@ public class WorkspaceService : IWorkspaceService
         return catalogs;
     }
 
-    private IEnumerable<XmlFileInfo> ScanRepository(string repoPath, string repoName)
+    private IEnumerable<XmlFileInfo> ScanRepository(string repoPath, string repoName, Schema.NoXsdList noXsd)
     {
         var moduleDataPath = Path.Combine(repoPath, "ModuleData");
         if (!Directory.Exists(moduleDataPath))
@@ -345,7 +347,8 @@ public class WorkspaceService : IWorkspaceService
                 Repository = repoName,
                 RelativePath = relativePath,
                 FileSize = fileInfo.Length,
-                LastModified = fileInfo.LastWriteTime
+                LastModified = fileInfo.LastWriteTime,
+                NoXsd = noXsd.Find(file)
             };
         }
     }

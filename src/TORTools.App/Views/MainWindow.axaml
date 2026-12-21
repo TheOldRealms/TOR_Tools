@@ -95,7 +95,13 @@
                         </TreeDataTemplate>
                         <!-- Template for file nodes inside catalogs -->
                         <DataTemplate DataType="vm:FileNode">
-                            <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                            <!-- A file with no XSD: a warning marker, and the reason as the tooltip -->
+                            <StackPanel Orientation="Horizontal" Spacing="4"
+                                        ToolTip.Tip="{Binding NoXsdWarning}">
+                                <TextBlock Text="{Binding DisplayName}" FontSize="12"/>
+                                <TextBlock Text="⚠" FontSize="11" Foreground="#D9A400"
+                                           IsVisible="{Binding HasNoXsd}"/>
+                            </StackPanel>
                         </DataTemplate>
                         <!-- Template for Translations catalog (TranslationsSidebarViewModel) -->
                         <TreeDataTemplate DataType="tvm:TranslationsSidebarViewModel" ItemsSource="{Binding Languages}">
