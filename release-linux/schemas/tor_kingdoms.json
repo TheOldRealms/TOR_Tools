@@ -85,12 +85,6 @@
       "type": "color",
       "hidden": true
     },
-    "label_color": {
-      "displayName": "Label Color",
-      "description": "Label color in hex format (FFRRGGBB).",
-      "type": "color",
-      "hidden": true
-    },
     "color": {
       "displayName": "Color",
       "description": "Primary color in hex format (FFRRGGBB).",
@@ -100,18 +94,6 @@
     "color2": {
       "displayName": "Color 2",
       "description": "Secondary color in hex format (FFRRGGBB).",
-      "type": "color",
-      "hidden": true
-    },
-    "alternative_color": {
-      "displayName": "Alt Color",
-      "description": "Alternative color in hex format (FFRRGGBB).",
-      "type": "color",
-      "hidden": true
-    },
-    "alternative_color2": {
-      "displayName": "Alt Color 2",
-      "description": "Alternative color 2 in hex format (FFRRGGBB).",
       "type": "color",
       "hidden": true
     },
