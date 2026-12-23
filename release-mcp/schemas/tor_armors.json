@@ -213,7 +213,7 @@
       "enumValues": [
         { "value": "cloth", "displayName": "Cloth" },
         { "value": "leather", "displayName": "Leather" },
-        { "value": "chainmail", "displayName": "Chainmail" },
+        { "value": "chain", "displayName": "Chainmail" },
         { "value": "plate", "displayName": "Plate" }
       ]
     },

@@ -101,6 +101,7 @@
         { "value": "Arrow", "displayName": "Arrow", "description": "Bow ammunition" },
         { "value": "Bolt", "displayName": "Bolt", "description": "Crossbow ammunition" },
         { "value": "Boulder", "displayName": "Boulder", "description": "Large projectile" },
+        { "value": "Stone", "displayName": "Stone", "description": "Thrown stone" },
         { "value": "ThrowingKnife", "displayName": "Throwing Knife" },
         { "value": "ThrowingAxe", "displayName": "Throwing Axe" },
         { "value": "Javelin", "displayName": "Javelin" }
