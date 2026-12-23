@@ -92,7 +92,6 @@
       "width": 100,
       "enumValues": [
         { "value": "Lord", "displayName": "Lord" },
-        { "value": "Lady", "displayName": "Lady" },
         { "value": "Wanderer", "displayName": "Wanderer" },
         { "value": "Special", "displayName": "Special" }
       ]

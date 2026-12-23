@@ -62,6 +62,7 @@
         { "value": "Bombardment", "displayName": "Bombardment" },
         { "value": "Blast", "displayName": "Blast" },
         { "value": "ArtilleryPlacement", "displayName": "Artillery" },
+        { "value": "ItemPlacement", "displayName": "Item Placement" },
         { "value": "TimeWarpEffect", "displayName": "Time Warp" },
         { "value": "CareerAbilityEffect", "displayName": "Career Effect" },
         { "value": "TacticalReposition", "displayName": "Tactical Reposition" }

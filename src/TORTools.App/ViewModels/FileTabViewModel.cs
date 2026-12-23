@@ -470,7 +470,8 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     private static FileEditManager CreateFileEditManager(string filePath)
     {
         var xmlService = new XmlDocumentService();
-        var schemaService = new SchemaService();
+        // The schema gets the XSD contract of the saved workspace: types, required fields, allowed values.
+        var schemaService = new SchemaService(contracts: XsdContracts.FromSavedWorkspace());
         var validationService = new ValidationService();
         var gitValueService = new GitValueService();
         var crossRefService = new CrossReferenceService();

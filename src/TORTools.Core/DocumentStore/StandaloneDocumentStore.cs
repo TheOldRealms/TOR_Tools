@@ -14,7 +14,7 @@ public class StandaloneDocumentStore : IDocumentStore
 {
     private readonly IXmlDocumentService _xmlService;
     private readonly IWorkspaceService _workspaceService;
-    private readonly ISchemaService _schemaService;
+    private ISchemaService _schemaService;
     private readonly CrossReferenceService _crossRefService = new();
     private readonly FilePathResolver _pathResolver = new();
 
@@ -158,6 +158,9 @@ public class StandaloneDocumentStore : IDocumentStore
                 _fileInfoCache[file.FilePath] = file;
             }
             Log($"  Cached {files.Count} XML files");
+
+            // The schemas get the XSD contracts of this workspace (types, required fields, allowed values).
+            _schemaService = new SchemaService(contracts: new XsdContracts(_workspaceConfig));
 
             return new InitializeResult
             {

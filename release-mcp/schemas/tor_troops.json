@@ -92,7 +92,6 @@
         { "value": "Wanderer", "displayName": "Wanderer" },
         { "value": "Mercenary", "displayName": "Mercenary" },
         { "value": "Lord", "displayName": "Lord" },
-        { "value": "Lady", "displayName": "Lady" },
         { "value": "Merchant", "displayName": "Merchant" },
         { "value": "Artisan", "displayName": "Artisan" },
         { "value": "Headman", "displayName": "Headman" },
@@ -100,7 +99,8 @@
         { "value": "Gangster", "displayName": "Gangster" },
         { "value": "RuralNotable", "displayName": "Rural Notable" },
         { "value": "Preacher", "displayName": "Preacher" },
-        { "value": "Bandit", "displayName": "Bandit" }
+        { "value": "Bandit", "displayName": "Bandit" },
+        { "value": "Special", "displayName": "Special" }
       ]
     },
     "is_basic_troop": {

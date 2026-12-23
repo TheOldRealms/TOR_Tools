@@ -14,7 +14,6 @@
       "displayName": "Roster ID",
       "description": "Equipment roster identifier.",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 280
     },

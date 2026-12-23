@@ -297,6 +297,21 @@ public class FieldDefinition
     public bool NotInXml { get; set; }
 
     /// <summary>
+    /// What the field's XSD contract says (type, required, allowed values), filled in by
+    /// XsdContracts.Apply when the schema loads. Null when the file or field has no XSD rule.
+    /// Not part of the JSON.
+    /// </summary>
+    [JsonIgnore]
+    public XsdFieldRule? Xsd { get; set; }
+
+    /// <summary>
+    /// Required by the XSD contract, or by this JSON schema (an editor rule on top of the contract).
+    /// Use this, not Required, to decide whether a value must be filled in.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRequired => Required || Xsd?.Required == true;
+
+    /// <summary>
     /// When set on an equipment-set reference field (nestedPath targets
     /// Equipments/EquipmentSet[1]/@id), writing the field also mirrors the
     /// value into a sibling &lt;EquipmentSet id="..." equipmentType="Civilian"/&gt;

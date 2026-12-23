@@ -10,7 +10,6 @@
       "displayName": "ID",
       "description": "Unique identifier for this body property template.",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 180
     },

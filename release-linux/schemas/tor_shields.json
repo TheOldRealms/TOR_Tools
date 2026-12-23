@@ -9,7 +9,6 @@
       "displayName": "ID",
       "description": "Unique identifier for this item.",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 280
     },
@@ -17,7 +16,6 @@
       "displayName": "Name",
       "description": "Display name with localization key (e.g., {=str_id}Display Text).",
       "type": "string",
-      "required": true,
       "order": 2,
       "width": 200
     },
