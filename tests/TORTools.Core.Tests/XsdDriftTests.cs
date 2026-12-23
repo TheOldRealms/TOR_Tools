@@ -44,12 +44,6 @@ public class XsdDriftTests
     /// </summary>
     private static readonly Dictionary<string, string> KnownDrift = new()
     {
-        // The XML (and TOR_Core's ItemTrait class) has OnWeaponHitScript/WeaponScriptArguments/WeaponScriptArgument
-        // and OnInventoryUseScript/InventoryScriptArguments/InventoryScriptArgument: the app reads and writes <Argument>.
-        ["tor_itemtraits.json: OnWeaponHitScript_Argument1"] = "should be OnWeaponHitScript/WeaponScriptArguments/WeaponScriptArgument[1]",
-        ["tor_itemtraits.json: OnWeaponHitScript_Argument2"] = "should be OnWeaponHitScript/WeaponScriptArguments/WeaponScriptArgument[2]",
-        ["tor_itemtraits.json: OnInventoryUseScript_Argument1"] = "should be OnInventoryUseScript/InventoryScriptArguments/InventoryScriptArgument[1]",
-        ["tor_itemtraits.json: OnInventoryUseScript_Argument2"] = "should be OnInventoryUseScript/InventoryScriptArguments/InventoryScriptArgument[2]",
     };
 
     [WorkspaceFact]
