@@ -9,14 +9,12 @@
     "id": {
       "displayName": "String ID",
       "description": "Unique string identifier for the voiced line.",
-      "type": "string",
       "order": 1,
       "width": 300
     },
     "text": {
       "displayName": "Text",
       "description": "Voiced dialogue text with localization key prefix.",
-      "type": "string",
       "order": 2,
       "width": 600,
       "multiline": true
@@ -24,7 +22,7 @@
     "tags": {
       "displayName": "Tags",
       "description": "Conversation tags for conditional selection (e.g., VampireMaleTag, FirstMeetingTag, UnderCommandTag).",
-      "type": "tagList",
+      "editor": "tagList",
       "order": 3,
       "width": 300,
       "tagList": {

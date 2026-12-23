@@ -276,8 +276,8 @@ public class StandaloneDocumentStore : IDocumentStore
             // the main element and must NOT be excluded.
             var excludeFields = schema?.Fields
                 .Where(f => f.Value.LinkedField == true
-                            || f.Value.Type == "localizationId"
-                            || (f.Value.Type == "crossReference"
+                            || f.Value.Editor == "localizationId"
+                            || (f.Value.Editor == "crossReference"
                                 && f.Value.CrossReference != null
                                 && !string.IsNullOrEmpty(f.Value.CrossReference.SourceFile)))
                 .Select(f => f.Key)
@@ -424,7 +424,7 @@ public class StandaloneDocumentStore : IDocumentStore
             // Matches the UI's FileTabViewModel.UpdateCrossReferenceValue path.
             // Only applies to crossRefs with a SourceFile; pure foreign-key crossRefs
             // (TargetFile only, like `culture`) live inline and get the regular path.
-            if (fieldDef?.Type == "crossReference" && crossRef != null
+            if (fieldDef?.Editor == "crossReference" && crossRef != null
                 && !string.IsNullOrEmpty(crossRef.SourceFile) && !string.IsNullOrEmpty(baseDir))
             {
                 var sourcePath = _pathResolver.FindSourceFile(baseDir, crossRef.SourceFile);
@@ -687,7 +687,7 @@ public class StandaloneDocumentStore : IDocumentStore
         // Only merge crossRefs that have a SourceFile (data lives elsewhere). Pure foreign-key
         // crossRefs (`culture` → tor_cultures.xml) already live inline on the main element.
         var crossRefFields = schema.Fields
-            .Where(kvp => kvp.Value.Type == "crossReference"
+            .Where(kvp => kvp.Value.Editor == "crossReference"
                           && kvp.Value.CrossReference != null
                           && !string.IsNullOrEmpty(kvp.Value.CrossReference.SourceFile))
             .ToList();

@@ -57,7 +57,7 @@ public sealed class XsdContracts
     /// (localizationId), or linked from another file.
     /// </summary>
     public static bool IsInXml(FieldDefinition field) =>
-        !field.NotInXml && !field.LinkedField && field.Type is not ("reverseCrossReference" or "action" or "localizationId");
+        !field.NotInXml && !field.LinkedField && field.Editor is not ("reverseCrossReference" or "action" or "localizationId");
 
     /// <summary>The XSD for a mod XML file name, or null and why not.</summary>
     public string? FindXsd(string fileName, out string reason)

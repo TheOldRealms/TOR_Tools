@@ -9,7 +9,6 @@
     "id": {
       "displayName": "Tag",
       "description": "Unique tag identifier (e.g., IsOrcTag, EmpireTag).",
-      "type": "string",
       "required": true,
       "order": 1,
       "width": 200
@@ -17,7 +16,7 @@
     "category": {
       "displayName": "Category",
       "description": "Tag category for organization.",
-      "type": "enum",
+      "editor": "enum",
       "order": 2,
       "width": 100,
       "enumValues": [
@@ -31,7 +30,6 @@
     "description": {
       "displayName": "Description",
       "description": "What this tag means and when it applies.",
-      "type": "string",
       "order": 3,
       "width": 500,
       "multiline": true

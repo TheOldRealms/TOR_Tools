@@ -8,21 +8,19 @@
     "id": {
       "displayName": "ID",
       "description": "Unique identifier for this projectile.",
-      "type": "string",
       "order": 1,
       "width": 250
     },
     "name": {
       "displayName": "Name",
       "description": "Display name shown in-game. Localization key is preserved automatically when editing.",
-      "type": "string",
       "order": 2,
       "width": 200
     },
     "Type": {
       "displayName": "Type",
       "description": "Projectile type category.",
-      "type": "enum",
+      "editor": "enum",
       "required": true,
       "order": 5,
       "width": 120,
@@ -36,35 +34,31 @@
     "mesh": {
       "displayName": "Mesh",
       "description": "3D model mesh file.",
-      "type": "string",
       "order": 10,
       "width": 180
     },
     "flying_mesh": {
       "displayName": "Flying Mesh",
       "description": "Mesh used when projectile is in flight.",
-      "type": "string",
       "order": 11,
       "width": 180
     },
     "weight": {
       "displayName": "Weight",
       "description": "Item weight in kg.",
-      "type": "number",
       "order": 15,
       "width": 80
     },
     "value": {
       "displayName": "Value",
       "description": "Base gold value.",
-      "type": "number",
       "order": 20,
       "width": 100
     },
     "is_merchandise": {
       "displayName": "Merchandise",
       "description": "Whether this item appears in shops.",
-      "type": "enum",
+      "editor": "enum",
       "order": 25,
       "width": 100,
       "enumValues": [
@@ -75,7 +69,7 @@
     "culture": {
       "displayName": "Culture",
       "description": "Cultural origin of this item. Click to navigate to culture definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 30,
       "width": 140,
@@ -91,7 +85,7 @@
     "weapon_class": {
       "displayName": "Weapon Class",
       "description": "Weapon class from nested Weapon component.",
-      "type": "enum",
+      "editor": "enum",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@weapon_class",
       "order": 40,
@@ -110,7 +104,6 @@
     "stack_amount": {
       "displayName": "Stack Amount",
       "description": "Number of projectiles per stack.",
-      "type": "number",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@stack_amount",
       "order": 45,
@@ -119,7 +112,6 @@
     "missile_speed": {
       "displayName": "Missile Speed",
       "description": "Flight speed of the projectile.",
-      "type": "number",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@missile_speed",
       "order": 50,
@@ -128,7 +120,6 @@
     "thrust_damage": {
       "displayName": "Damage",
       "description": "Base damage value.",
-      "type": "number",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@thrust_damage",
       "order": 55,
@@ -137,7 +128,7 @@
     "thrust_damage_type": {
       "displayName": "Damage Type",
       "description": "Type of damage dealt.",
-      "type": "enum",
+      "editor": "enum",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@thrust_damage_type",
       "order": 60,
@@ -152,7 +143,7 @@
       "notInXml": true,
       "displayName": "Damage",
       "description": "Damage type proportions dealt by this projectile.",
-      "type": "tupleList",
+      "editor": "tupleList",
       "order": 65,
       "width": 180,
       "tupleList": {
@@ -171,7 +162,7 @@
       "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Click to navigate to trait definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "order": 70,
       "width": 200,
       "crossReference": {
@@ -187,7 +178,7 @@
       "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this item (from extended properties).",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 71,
       "width": 100,

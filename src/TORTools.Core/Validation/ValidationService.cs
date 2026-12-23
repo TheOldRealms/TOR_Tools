@@ -129,7 +129,7 @@ public class ValidationService : IValidationService
             result.AddError(rowIndex, fieldName, $"'{value}' is not allowed by the XSD contract. Valid: {ShortList(xsdValues)}", entryId, value);
             return result;
         }
-        if (fieldDef.Type.Equals("enum", StringComparison.OrdinalIgnoreCase))
+        if (fieldDef.Editor == FieldEditors.Enum)
             ValidateEnum(value!, fieldName, fieldDef, rowIndex, entryId, result);
 
         // Pattern validation (generates warnings, not errors)

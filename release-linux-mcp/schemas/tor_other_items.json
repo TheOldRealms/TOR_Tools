@@ -8,21 +8,19 @@
     "id": {
       "displayName": "ID",
       "description": "Unique identifier for this item.",
-      "type": "string",
       "order": 1,
       "width": 250
     },
     "name": {
       "displayName": "Name",
       "description": "Display name shown in-game. Localization key is preserved automatically when editing.",
-      "type": "string",
       "order": 2,
       "width": 200
     },
     "Type": {
       "displayName": "Type",
       "description": "Item type category.",
-      "type": "enum",
+      "editor": "enum",
       "required": true,
       "order": 5,
       "width": 120,
@@ -33,28 +31,25 @@
     "mesh": {
       "displayName": "Mesh",
       "description": "3D model mesh file.",
-      "type": "string",
       "order": 10,
       "width": 180
     },
     "weight": {
       "displayName": "Weight",
       "description": "Item weight in kg.",
-      "type": "number",
       "order": 15,
       "width": 80
     },
     "value": {
       "displayName": "Value",
       "description": "Base gold value.",
-      "type": "number",
       "order": 20,
       "width": 100
     },
     "is_merchandise": {
       "displayName": "Merchandise",
       "description": "Whether this item appears in shops.",
-      "type": "enum",
+      "editor": "enum",
       "order": 25,
       "width": 100,
       "enumValues": [
@@ -65,7 +60,7 @@
     "culture": {
       "displayName": "Culture",
       "description": "Cultural origin of this item. Click to navigate to culture definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 30,
       "width": 140,
@@ -81,14 +76,12 @@
     "prefab": {
       "displayName": "Prefab",
       "description": "Prefab spawner for special items (e.g., artillery).",
-      "type": "string",
       "order": 35,
       "width": 180
     },
     "appearance": {
       "displayName": "Appearance",
       "description": "Appearance variant index.",
-      "type": "number",
       "order": 40,
       "width": 100
     },
@@ -96,7 +89,7 @@
       "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Click to navigate to trait definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "order": 70,
       "width": 200,
       "crossReference": {
@@ -112,7 +105,7 @@
       "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this item (from extended properties).",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 71,
       "width": 100,

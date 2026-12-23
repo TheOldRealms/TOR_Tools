@@ -132,143 +132,35 @@ public class CompareTools(IDocumentStore documentStore)
         };
     }
 
+    /// <summary>
+    /// Checks one entry with the same rules as the app (ValidationService): the XSD contract first,
+    /// then the JSON schema's editor rules.
+    /// </summary>
     private void ValidateEntry(XmlEntry entry, Core.Schema.SchemaDefinition schema, List<ValidationIssue> issues)
     {
         var entryId = entry.Id ?? "(unknown)";
+        var validation = new Core.Validation.ValidationService();
 
         foreach (var (fieldName, fieldDef) in schema.Fields)
         {
-            var value = entry.GetAttributeValue(fieldName);
+            if (!Core.Schema.XsdContracts.IsInXml(fieldDef) || !string.IsNullOrEmpty(fieldDef.AutoFillFrom))
+                continue;
 
-            // Required field check
-            if (fieldDef.IsRequired && string.IsNullOrWhiteSpace(value))
+            var value = fieldDef.Nested && !string.IsNullOrEmpty(fieldDef.NestedPath)
+                ? entry.GetNestedValue(fieldDef.NestedPath)
+                : entry.GetAttributeValue(fieldName);
+
+            foreach (var issue in validation.ValidateField(value, fieldName, fieldDef, 0, entryId).Issues)
             {
                 issues.Add(new ValidationIssue
                 {
                     EntryId = entryId,
                     Field = fieldName,
-                    Severity = "error",
-                    Message = $"Required field '{fieldName}' is missing or empty."
+                    Severity = issue.Severity.ToString().ToLowerInvariant(),
+                    Message = issue.Message
                 });
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(value))
-                continue;
-
-            // Type validation
-            switch (fieldDef.Type.ToLowerInvariant())
-            {
-                case "int":
-                case "integer":
-                    if (!int.TryParse(value, out var intVal))
-                    {
-                        issues.Add(new ValidationIssue
-                        {
-                            EntryId = entryId,
-                            Field = fieldName,
-                            Severity = "error",
-                            Message = $"'{value}' is not a valid integer."
-                        });
-                    }
-                    else
-                    {
-                        // Range check
-                        if (fieldDef.Min.HasValue && intVal < fieldDef.Min.Value)
-                        {
-                            issues.Add(new ValidationIssue
-                            {
-                                EntryId = entryId,
-                                Field = fieldName,
-                                Severity = "warning",
-                                Message = $"Value {intVal} is below minimum {fieldDef.Min.Value}."
-                            });
-                        }
-                        if (fieldDef.Max.HasValue && intVal > fieldDef.Max.Value)
-                        {
-                            issues.Add(new ValidationIssue
-                            {
-                                EntryId = entryId,
-                                Field = fieldName,
-                                Severity = "warning",
-                                Message = $"Value {intVal} exceeds maximum {fieldDef.Max.Value}."
-                            });
-                        }
-                    }
-                    break;
-
-                case "float":
-                case "number":
-                    if (!double.TryParse(value, out var floatVal))
-                    {
-                        issues.Add(new ValidationIssue
-                        {
-                            EntryId = entryId,
-                            Field = fieldName,
-                            Severity = "error",
-                            Message = $"'{value}' is not a valid number."
-                        });
-                    }
-                    else
-                    {
-                        if (fieldDef.Min.HasValue && floatVal < fieldDef.Min.Value)
-                        {
-                            issues.Add(new ValidationIssue
-                            {
-                                EntryId = entryId,
-                                Field = fieldName,
-                                Severity = "warning",
-                                Message = $"Value {floatVal} is below minimum {fieldDef.Min.Value}."
-                            });
-                        }
-                        if (fieldDef.Max.HasValue && floatVal > fieldDef.Max.Value)
-                        {
-                            issues.Add(new ValidationIssue
-                            {
-                                EntryId = entryId,
-                                Field = fieldName,
-                                Severity = "warning",
-                                Message = $"Value {floatVal} exceeds maximum {fieldDef.Max.Value}."
-                            });
-                        }
-                    }
-                    break;
-
-                case "enum":
-                    if (fieldDef.EnumValues != null && fieldDef.EnumValues.Count > 0)
-                    {
-                        var validValues = fieldDef.EnumValues.Select(e => e.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                        if (!validValues.Contains(value))
-                        {
-                            issues.Add(new ValidationIssue
-                            {
-                                EntryId = entryId,
-                                Field = fieldName,
-                                Severity = "error",
-                                Message = $"'{value}' is not a valid enum value. Valid: {string.Join(", ", validValues.Take(5))}{(validValues.Count > 5 ? "..." : "")}"
-                            });
-                        }
-                    }
-                    break;
-
-                case "bool":
-                case "boolean":
-                    if (!bool.TryParse(value, out _) && value != "0" && value != "1")
-                    {
-                        issues.Add(new ValidationIssue
-                        {
-                            EntryId = entryId,
-                            Field = fieldName,
-                            Severity = "error",
-                            Message = $"'{value}' is not a valid boolean (expected true/false/0/1)."
-                        });
-                    }
-                    break;
             }
         }
-
-        // Check for duplicate IDs (done at file level, but flag here)
-        // This would require passing in all entries, so skipping for now
     }
 
     private static HashSet<string> ParseFields(string? fields, List<XmlEntry> entries)

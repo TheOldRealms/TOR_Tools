@@ -21,14 +21,12 @@
     "id": {
       "displayName": "String ID",
       "description": "Unique string identifier. For vanilla overrides, use the hash ID (e.g., 'GAsVO8cZ').",
-      "type": "string",
       "order": 1,
       "width": 250
     },
     "category": {
       "displayName": "Category",
       "description": "Category/section for organization (e.g., 'UI', 'Skills', 'Careers'). Stored in TORTools metadata.",
-      "type": "string",
       "order": 2,
       "width": 120,
       "linkedField": true
@@ -36,7 +34,6 @@
     "subcategory": {
       "displayName": "Subcategory",
       "description": "Subcategory for finer organization (e.g., 'Grail Knight' under 'Career Perks'). Uses ' - ' separator in XML comments.",
-      "type": "string",
       "order": 3,
       "width": 150,
       "linkedField": true
@@ -44,7 +41,6 @@
     "text": {
       "displayName": "Text",
       "description": "Display text with localization key prefix (e.g., '{=str_id}Display Text').",
-      "type": "string",
       "order": 4,
       "width": 900,
       "multiline": true
@@ -52,7 +48,7 @@
     "tags": {
       "displayName": "Tags",
       "description": "Culture/race/trait tags for conditional string selection (e.g., IsOrcTag, EmpireTag).",
-      "type": "tagList",
+      "editor": "tagList",
       "order": 5,
       "width": 200,
       "tagList": {
@@ -74,7 +70,6 @@
     "comment": {
       "displayName": "Comment",
       "description": "Optional documentation comment (stored in TORTools metadata, not in mod files).",
-      "type": "string",
       "order": 6,
       "width": 250,
       "linkedField": true,

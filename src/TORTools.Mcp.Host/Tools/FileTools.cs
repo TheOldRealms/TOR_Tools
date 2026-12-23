@@ -101,7 +101,9 @@ public class FileTools(IDocumentStore documentStore)
             Name = name,
             DisplayName = field.DisplayName ?? name,
             Description = field.Description,
-            Type = field.Type,
+            Type = field.Xsd?.Type ?? "string",
+            Editor = field.Editor,
+            AllowedValues = field.Xsd?.Values?.ToList(),
             Required = field.IsRequired,
             ReadOnly = field.ReadOnly,
             Order = field.Order,
@@ -205,8 +207,17 @@ public class FieldDto
     [JsonPropertyName("description")]
     public string? Description { get; set; }
 
+    /// <summary>Data type from the XSD contract (string, int, float, boolean, ...); "string" when there is none.</summary>
     [JsonPropertyName("type")]
     public string Type { get; set; } = "string";
+
+    /// <summary>Cell editor the app uses (see FieldEditors); null for plain text.</summary>
+    [JsonPropertyName("editor")]
+    public string? Editor { get; set; }
+
+    /// <summary>Values the XSD contract allows, when it lists them.</summary>
+    [JsonPropertyName("allowed_values")]
+    public List<string>? AllowedValues { get; set; }
 
     [JsonPropertyName("required")]
     public bool Required { get; set; }

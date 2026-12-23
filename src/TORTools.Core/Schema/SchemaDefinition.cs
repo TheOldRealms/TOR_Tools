@@ -159,10 +159,12 @@ public class FieldDefinition
     public string? Description { get; set; }
 
     /// <summary>
-    /// Data type: string, int, float, bool, enum, id_ref.
+    /// Which cell editor the grid uses, one of <see cref="FieldEditors.All"/>.
+    /// Leave it out for a plain text cell. The data type is not set here: it comes from the XSD (<see cref="Xsd"/>).
     /// </summary>
-    [JsonPropertyName("type")]
-    public string Type { get; set; } = "string";
+    [JsonPropertyName("editor")]
+    public string? Editor { get; set; }
+
 
     /// <summary>
     /// Whether this field is required.

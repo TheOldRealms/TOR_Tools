@@ -89,8 +89,8 @@ public class FileSaverService
                 // Mirrors StandaloneDocumentStore.SaveDocument.
                 var linkedFields = context.Schema.Fields
                     .Where(f => f.Value.LinkedField == true
-                                || f.Value.Type == "localizationId"
-                                || (f.Value.Type == "crossReference"
+                                || f.Value.Editor == "localizationId"
+                                || (f.Value.Editor == "crossReference"
                                     && f.Value.CrossReference != null
                                     && !string.IsNullOrEmpty(f.Value.CrossReference.SourceFile)))
                     .Select(f => f.Key)
@@ -180,7 +180,7 @@ public class FileSaverService
 
                 // Skip virtual localizationId fields - value is read from the {=key} prefix
                 // on the sourceAttribute (e.g. name) and never written as its own attribute.
-                if (fieldDef?.Type == "localizationId")
+                if (fieldDef?.Editor == "localizationId")
                     continue;
 
                 var currentValue = rowVm[columnName];
@@ -232,7 +232,7 @@ public class FileSaverService
 
                 // Check if this field should have a localization key (has a localizationId field pointing to it)
                 var locIdField = context.Schema?.Fields.Values
-                    .FirstOrDefault(f => f.Type == "localizationId" &&
+                    .FirstOrDefault(f => f.Editor == "localizationId" &&
                         (f.SourceAttribute ?? "name").Equals(columnName, StringComparison.OrdinalIgnoreCase));
                 var needsLocalization = locIdField != null;
                 var entryId = xmlEntry.Id ?? "";

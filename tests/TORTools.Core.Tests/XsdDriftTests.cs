@@ -97,6 +97,29 @@ public class XsdDriftTests
         Report(fixedDrift.Concat(fixedFiles)).Should().BeEmpty("these are fixed now: remove them from KnownDrift, HiddenXsdValues or NoXmlFile");
     }
 
+    // Needs no workspace: only the JSON files.
+    [Fact]
+    public void Every_editor_is_known_and_no_field_sets_a_data_type()
+    {
+        var problems = new List<string>();
+        foreach (var path in Directory.GetFiles(FindSchemasDir(), "*.json").OrderBy(p => p, StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(path);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (!doc.RootElement.TryGetProperty("fields", out var fields))
+                continue;
+            foreach (var field in fields.EnumerateObject())
+            {
+                // The loader ignores unknown keys, so a leftover "type" would do nothing without a word.
+                if (field.Value.TryGetProperty("type", out _))
+                    problems.Add($"{name}: {field.Name}: \"type\" is not read: the data type comes from the XSD; use \"editor\" for the cell editor");
+                if (field.Value.TryGetProperty("editor", out var editor) && !FieldEditors.All.Contains(editor.GetString() ?? ""))
+                    problems.Add($"{name}: {field.Name}: unknown editor \"{editor.GetString()}\". Known: {string.Join(", ", FieldEditors.All)}");
+            }
+        }
+        Report(problems).Should().BeEmpty("the app falls back to a text cell for these");
+    }
+
     private enum Kind { NotInXsd, Values, RepeatsXsd }
 
     private sealed record FieldProblem(Kind Kind, string Key, string Problem);

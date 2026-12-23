@@ -145,7 +145,7 @@ public class XsdContractsTests : IDisposable
     [InlineData("string", "anything", true)]
     public void Values_are_checked_against_the_xsd_type(string type, string value, bool valid)
     {
-        var field = new FieldDefinition { Type = "string", Xsd = new XsdFieldRule(type, false, null) };
+        var field = new FieldDefinition { Xsd = new XsdFieldRule(type, false, null) };
 
         new ValidationService().ValidateField(value, "f", field, 0).HasErrors.Should().Be(!valid);
     }
@@ -164,7 +164,7 @@ public class XsdContractsTests : IDisposable
     {
         var field = new FieldDefinition
         {
-            Type = "enum",
+            Editor = FieldEditors.Enum,
             Xsd = new XsdFieldRule("string", false, new[] { "Fire", "Frost", "Invalid" }),
             EnumValues = new() { new EnumValue { Value = "Fire" }, new EnumValue { Value = "Frost" } },
         };
@@ -184,8 +184,8 @@ public class XsdContractsTests : IDisposable
         Fields = new()
         {
             ["id"] = new FieldDefinition { Required = true },
-            ["weight"] = new FieldDefinition { Type = "float" },
-            ["kind"] = new FieldDefinition { Type = "enum" },
+            ["weight"] = new FieldDefinition(),
+            ["kind"] = new FieldDefinition { Editor = FieldEditors.Enum },
             ["scriptName"] = new FieldDefinition { Nested = true, NestedPath = "Script/@Name" },
             ["usedBy"] = new FieldDefinition { NotInXml = true },
         },
