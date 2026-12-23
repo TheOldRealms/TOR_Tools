@@ -1080,7 +1080,6 @@ public partial class FileTabView : UserControl
             void RebuildLinks()
             {
                 linksPanel.Children.Clear();
-                bool hasInvalidTrait = false;
                 var invalidTraits = new List<string>();
 
                 // Get row index for validation (RowNumber is 1-indexed)
@@ -1126,7 +1125,6 @@ public partial class FileTabView : UserControl
                         var isValid = availableIdsSet.Contains(idForValidation);
                         if (!isValid)
                         {
-                            hasInvalidTrait = true;
                             invalidTraits.Add(trimmedId);
                         }
 
@@ -1475,7 +1473,7 @@ public partial class FileTabView : UserControl
 
         // For skill template fields, calculate the default skill set based on troop level
         var hasDefaultSkillSet = troopLevel.HasValue;
-        var defaultSkillSet = hasDefaultSkillSet ? $"tor_skills_level{troopLevel.Value}" : null;
+        var defaultSkillSet = troopLevel is int level ? $"tor_skills_level{level}" : null;
 
         // Check if current value matches the default (use default toggle should be ON)
         var currentWithoutPrefix = currentValue;
@@ -2643,7 +2641,7 @@ public partial class FileTabView : UserControl
     /// </summary>
     private void ApplyFillDown(FileTabViewModel vm)
     {
-        if (_fillStartRowIndex < 0 || _fillEndRowIndex < 0 || string.IsNullOrEmpty(_fillColumnName))
+        if (_fillStartRowIndex < 0 || _fillEndRowIndex < 0 || string.IsNullOrEmpty(_fillColumnName) || _fillValue == null)
             return;
 
         var rows = vm.DisplayRows;

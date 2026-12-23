@@ -36,6 +36,16 @@
     <ProjectReference Include="..\TORTools.Core\TORTools.Core.csproj" />
   </ItemGroup>
 
+  <!-- EquipmentFileTabView inherits FileTabView, and both name their grid EntryGrid. Avalonia's name
+       generator would write EntryGrid and InitializeComponent into both classes, and the subclass's copies
+       hide the base's (warning CS0108). So it skips this one view: the XAML compiler still builds it, and
+       the view has its own InitializeComponent. FileTabView finds the grid by name, not through the field. -->
+  <Target Name="SkipNameGeneratorForEquipmentView" AfterTargets="_InjectAdditionalFiles" BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun">
+    <ItemGroup>
+      <AdditionalFiles Remove="@(AdditionalFiles)" Condition="'%(Filename)%(Extension)' == 'EquipmentFileTabView.axaml'" />
+    </ItemGroup>
+  </Target>
+
   <!-- Include schemas in publish output -->
   <ItemGroup>
     <Content Include="..\..\schemas\*.json" Link="schemas\%(Filename)%(Extension)">

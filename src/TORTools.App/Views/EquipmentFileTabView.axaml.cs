@@ -1,3 +1,5 @@
+using Avalonia.Markup.Xaml;
+
 namespace TORTools.App.Views;
 
 /// <summary>
@@ -10,4 +12,7 @@ public partial class EquipmentFileTabView : FileTabView
     {
         InitializeComponent();
     }
+
+    // Written by hand: Avalonia's name generator skips this view (see TORTools.App.csproj).
+    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 }

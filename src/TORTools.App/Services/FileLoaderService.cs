@@ -120,7 +120,7 @@ public class FileLoaderService
         allEntries.AddRange(mainEntries);
 
         // Load additional source files
-        foreach (var additionalFile in context.Schema.AdditionalSourceFiles)
+        foreach (var additionalFile in context.Schema.AdditionalSourceFiles ?? [])
         {
             var additionalFilePath = FindSourceFile(baseDir, additionalFile.FileName);
             if (additionalFilePath == null)

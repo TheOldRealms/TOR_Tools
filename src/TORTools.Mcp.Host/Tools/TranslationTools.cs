@@ -315,7 +315,7 @@ public class TranslationTools
             {
                 if (results.Count >= limit) break;
 
-                var englishLower = entry.EnglishText?.ToLowerInvariant() ?? "";
+                var englishLower = entry.EnglishText.ToLowerInvariant();
                 var translatedLower = entry.TranslatedText?.ToLowerInvariant() ?? "";
 
                 if (englishLower.Contains(queryLower) || translatedLower.Contains(queryLower))
