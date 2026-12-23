@@ -362,205 +362,16 @@ public partial class FileTabView : UserControl
                 continue;
             }
 
-            // CrossReference fields with enumValues should display as enum dropdowns (like RaceLock)
-            // CrossReference fields without enumValues display as tag editors (like ItemTraits)
-            var isCrossRefWithEnum = fieldDef?.Type == "crossReference" && fieldDef?.CrossReference != null && fieldDef.EnumValues?.Count > 0;
-            var isEnumField = (fieldDef?.Type == "enum" && fieldDef.EnumValues?.Count > 0) || isCrossRefWithEnum;
-            var isCrossRefField = (fieldDef?.Type == "crossReference" || fieldDef?.Type == "reverseCrossReference") && fieldDef?.CrossReference != null && !isCrossRefWithEnum;
-            var isIconField = fieldDef?.Type == "icon";
-            var isBannerField = fieldDef?.Type == "banner";
-            var isColorField = fieldDef?.Type == "color";
-            var isTupleListField = fieldDef?.Type == "tupleList" && fieldDef?.TupleList != null;
-            var isTagListField = fieldDef?.Type == "tagList" && fieldDef?.TagList != null;
-
             // Use schema width if defined (non-default), otherwise fall back to display mappings
             var columnWidth = (fieldDef?.Width > 0 && fieldDef.Width != 120) ? fieldDef.Width : displayInfo.Width;
-            Console.WriteLine($"[FileTabView] Adding column: {displayInfo.DisplayName} ({displayInfo.AttributeName}) - Width: {columnWidth}, Enum: {isEnumField}, CrossRef: {isCrossRefField}, Icon: {isIconField}, Banner: {isBannerField}, Color: {isColorField}, TupleList: {isTupleListField}, TagList: {isTagListField}");
 
-            // Check if this is the ID column - if so, add lock toggle to header
-            var isIdColumn = displayInfo.AttributeName.Equals("id", StringComparison.OrdinalIgnoreCase);
-
-            DataGridColumn column;
-            if (isColorField)
-            {
-                // Color swatch field
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = false,
-                    CellTemplate = CreateColorCellTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (isBannerField)
-            {
-                // Banner image field
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = false,
-                    CellTemplate = CreateBannerCellTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (isIconField)
-            {
-                // Icon picker field
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = false,
-                    CellTemplate = CreateIconCellTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (isCrossRefField)
-            {
-                var isReverseCrossRef = fieldDef!.Type == "reverseCrossReference";
-                var valueType = fieldDef.CrossReference?.ValueType ?? "crossRef";
-                var renderAs = fieldDef.RenderAs ?? "advanced";
-
-                if (renderAs == "dropdown")
-                {
-                    // Simple dropdown for cross-references (like culture selection)
-                    column = new DataGridTemplateColumn
-                    {
-                        Header = CreateColumnHeader(displayInfo, fieldDef),
-                        Width = new DataGridLength(columnWidth),
-                        IsReadOnly = false,
-                        CellTemplate = CreateCrossRefDropdownTemplate(displayInfo.AttributeName, fieldDef, vm),
-                        CellEditingTemplate = CreateCrossRefDropdownEditingTemplate(displayInfo.AttributeName, fieldDef, vm)
-                    };
-                }
-                else if (valueType == "enum" && fieldDef.EnumValues?.Count > 0)
-                {
-                    // External value with enum rendering
-                    column = new DataGridTemplateColumn
-                    {
-                        Header = CreateColumnHeader(displayInfo, fieldDef),
-                        Width = new DataGridLength(columnWidth),
-                        IsReadOnly = false,
-                        CellTemplate = CreateExternalEnumCellTemplate(displayInfo.AttributeName, fieldDef, vm),
-                        CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef, vm)
-                    };
-                }
-                else if (valueType == "int" || valueType == "string")
-                {
-                    // External value with simple text/int rendering
-                    column = new DataGridTemplateColumn
-                    {
-                        Header = CreateColumnHeader(displayInfo, fieldDef),
-                        Width = new DataGridLength(columnWidth),
-                        IsReadOnly = false,
-                        CellTemplate = CreateExternalValueCellTemplate(displayInfo.AttributeName, fieldDef, vm),
-                        CellEditingTemplate = CreateTextEditingTemplate(displayInfo.AttributeName, fieldDef)
-                    };
-                }
-                else if (isReverseCrossRef)
-                {
-                    // Read-only: clickable links with single-click navigation
-                    column = new DataGridTemplateColumn
-                    {
-                        Header = CreateColumnHeader(displayInfo, fieldDef),
-                        Width = new DataGridLength(columnWidth),
-                        IsReadOnly = true,
-                        CellTemplate = CreateReadOnlyCrossRefTemplate(displayInfo.AttributeName, fieldDef, vm)
-                    };
-                }
-                else
-                {
-                    // Editable: tag editor with autocomplete
-                    column = new DataGridTemplateColumn
-                    {
-                        Header = CreateColumnHeader(displayInfo, fieldDef),
-                        Width = new DataGridLength(columnWidth),
-                        IsReadOnly = false,
-                        CellTemplate = CreateEditableCrossRefTemplate(displayInfo.AttributeName, fieldDef, vm)
-                    };
-                }
-            }
-            else if (isTupleListField)
-            {
-                // Tuple list field (e.g., DamageProportions, Resistances, Amplifiers)
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = true, // Editing happens via popup
-                    CellTemplate = CreateTupleListCellTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (isTagListField)
-            {
-                // Tag list field (e.g., Tags on tor_strings)
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = true, // Editing happens via popup
-                    CellTemplate = CreateTagListCellTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (isEnumField)
-            {
-                // Create ComboBox column for enum fields
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = displayInfo.IsReadOnly,
-                    CellTemplate = CreateEnumCellTemplate(displayInfo.AttributeName, fieldDef!, vm),
-                    CellEditingTemplate = CreateEnumEditingTemplate(displayInfo.AttributeName, fieldDef!, vm)
-                };
-            }
-            else if (fieldDef?.Type == "action")
-            {
-                // Action button field (e.g., Open Parts Editor)
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(displayInfo.Width),
-                    IsReadOnly = true,
-                    CellTemplate = CreateActionButtonTemplate(displayInfo.AttributeName, fieldDef, vm)
-                };
-            }
-            else if (fieldDef?.Type == "localizationId")
-            {
-                // Localization ID field - read-only display of localization key with reset button
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = true,
-                    CellTemplate = CreateLocalizationIdCellTemplate(displayInfo.AttributeName, fieldDef, vm)
-                };
-            }
-            else if (fieldDef?.Multiline == true)
-            {
-                // Multiline text field with edit button (but also allows inline editing)
-                column = new DataGridTemplateColumn
-                {
-                    Header = CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = false,
-                    CellTemplate = CreateMultilineTextCellTemplate(displayInfo.AttributeName, fieldDef, vm),
-                    CellEditingTemplate = CreateTextEditingTemplate(displayInfo.AttributeName, fieldDef)
-                };
-            }
-            else
-            {
-                // Create text column - all text cells now use templates for consistent styling
-                // IsReadOnly is true if either the display mapping says so OR the schema field has readOnly: true
-                var isColumnReadOnly = displayInfo.IsReadOnly || fieldDef?.ReadOnly == true;
-                column = new DataGridTemplateColumn
-                {
-                    Header = isIdColumn ? CreateIdColumnHeader(displayInfo, vm) : CreateColumnHeader(displayInfo, fieldDef),
-                    Width = new DataGridLength(columnWidth),
-                    IsReadOnly = displayInfo.IsReadOnly,
-                    CellTemplate = CreateTextCellTemplate(displayInfo.AttributeName, fieldDef, vm),
-                    CellEditingTemplate = isColumnReadOnly ? null : CreateTextEditingTemplate(displayInfo.AttributeName, fieldDef)
-                };
-            }
+            // The JSON "editor" picks the column (see ColumnBuilders). A field without one, or whose editor
+            // is missing its settings (no enumValues, crossReference, tupleList...), gets a text column.
+            var column = fieldDef?.Editor is { } editor && ColumnBuilders.TryGetValue(editor, out var build)
+                ? build(new ColumnCell(displayInfo, fieldDef, columnWidth, vm))
+                : null;
+            column ??= TextColumn(displayInfo, fieldDef, columnWidth, vm);
+            Console.WriteLine($"[FileTabView] Adding column: {displayInfo.DisplayName} ({displayInfo.AttributeName}) - Width: {columnWidth}, Editor: {fieldDef?.Editor ?? "text"}");
 
             // Store attribute name in Tag for keyboard handling (Delete key)
             column.Tag = displayInfo.AttributeName;
@@ -582,6 +393,94 @@ public partial class FileTabView : UserControl
         }
 
         Console.WriteLine($"[FileTabView] Final column count: {grid.Columns.Count}");
+    }
+
+    /// <summary>What a column builder needs: the column's display info, its field and the tab.</summary>
+    private sealed record ColumnCell(ColumnDisplayInfo Info, FieldDefinition Field, int Width, FileTabViewModel Vm)
+    {
+        public string Name => Info.AttributeName;
+
+        /// <summary>A template column with the usual header.</summary>
+        public DataGridTemplateColumn Column(IDataTemplate cell, IDataTemplate? editing = null, bool readOnly = false, int? width = null) => new()
+        {
+            Header = CreateColumnHeader(Info, Field),
+            Width = new DataGridLength(width ?? Width),
+            IsReadOnly = readOnly,
+            CellTemplate = cell,
+            CellEditingTemplate = editing,
+        };
+    }
+
+    /// <summary>
+    /// One column builder per JSON "editor" name (FieldEditors). A builder returns null when the field
+    /// lacks what its editor needs; the field then gets a text column.
+    /// To add an editor: add its name to FieldEditors, and its builder here.
+    /// </summary>
+    private static readonly Dictionary<string, Func<ColumnCell, DataGridColumn?>> ColumnBuilders = new(StringComparer.Ordinal)
+    {
+        [FieldEditors.Enum] = c => c.Field.EnumValues?.Count > 0 ? EnumColumn(c) : null,
+        // With enumValues it is a dropdown of known IDs (like RaceLock); without, a tag editor (like ItemTraits).
+        [FieldEditors.CrossReference] = c => c.Field.CrossReference == null ? null
+            : c.Field.EnumValues?.Count > 0 ? EnumColumn(c)
+            : CrossReferenceColumn(c),
+        [FieldEditors.ReverseCrossReference] = c => c.Field.CrossReference == null ? null : CrossReferenceColumn(c),
+        [FieldEditors.Color] = c => c.Column(CreateColorCellTemplate(c.Name, c.Field, c.Vm)),
+        [FieldEditors.Banner] = c => c.Column(CreateBannerCellTemplate(c.Name, c.Field, c.Vm)),
+        [FieldEditors.Icon] = c => c.Column(CreateIconCellTemplate(c.Name, c.Field, c.Vm)),
+        // Tuple and tag lists are edited in a popup, so the cell itself is read-only.
+        [FieldEditors.TupleList] = c => c.Field.TupleList == null ? null : c.Column(CreateTupleListCellTemplate(c.Name, c.Field, c.Vm), readOnly: true),
+        [FieldEditors.TagList] = c => c.Field.TagList == null ? null : c.Column(CreateTagListCellTemplate(c.Name, c.Field, c.Vm), readOnly: true),
+        [FieldEditors.Action] = c => c.Column(CreateActionButtonTemplate(c.Name, c.Field, c.Vm), readOnly: true, width: c.Info.Width),
+        [FieldEditors.LocalizationId] = c => c.Column(CreateLocalizationIdCellTemplate(c.Name, c.Field, c.Vm), readOnly: true),
+    };
+
+    private static DataGridColumn EnumColumn(ColumnCell c) =>
+        c.Column(CreateEnumCellTemplate(c.Name, c.Field, c.Vm), CreateEnumEditingTemplate(c.Name, c.Field, c.Vm), readOnly: c.Info.IsReadOnly);
+
+    private static DataGridColumn CrossReferenceColumn(ColumnCell c)
+    {
+        var field = c.Field;
+        if ((field.RenderAs ?? "advanced") == "dropdown")
+            return c.Column(CreateCrossRefDropdownTemplate(c.Name, field, c.Vm), CreateCrossRefDropdownEditingTemplate(c.Name, field, c.Vm));
+
+        // The referenced value is shown, not the ID.
+        var valueType = field.CrossReference?.ValueType ?? "crossRef";
+        if (valueType == "enum" && field.EnumValues?.Count > 0)
+            return c.Column(CreateExternalEnumCellTemplate(c.Name, field, c.Vm), CreateEnumEditingTemplate(c.Name, field, c.Vm));
+        if (valueType is "int" or "string")
+            return c.Column(CreateExternalValueCellTemplate(c.Name, field, c.Vm), CreateTextEditingTemplate(c.Name, field));
+
+        return field.Editor == FieldEditors.ReverseCrossReference
+            ? c.Column(CreateReadOnlyCrossRefTemplate(c.Name, field, c.Vm), readOnly: true) // clickable links
+            : c.Column(CreateEditableCrossRefTemplate(c.Name, field, c.Vm));             // tag editor with autocomplete
+    }
+
+    /// <summary>Column for a field with no editor: multiline text, or a single text line (the ID column has the lock toggle).</summary>
+    private DataGridColumn TextColumn(ColumnDisplayInfo info, FieldDefinition? fieldDef, int width, FileTabViewModel vm)
+    {
+        if (fieldDef?.Multiline == true)
+        {
+            return new DataGridTemplateColumn
+            {
+                Header = CreateColumnHeader(info, fieldDef),
+                Width = new DataGridLength(width),
+                IsReadOnly = false,
+                CellTemplate = CreateMultilineTextCellTemplate(info.AttributeName, fieldDef, vm),
+                CellEditingTemplate = CreateTextEditingTemplate(info.AttributeName, fieldDef)
+            };
+        }
+
+        // Read-only if either the display mapping or the schema field says so
+        var isIdColumn = info.AttributeName.Equals("id", StringComparison.OrdinalIgnoreCase);
+        var isColumnReadOnly = info.IsReadOnly || fieldDef?.ReadOnly == true;
+        return new DataGridTemplateColumn
+        {
+            Header = isIdColumn ? CreateIdColumnHeader(info, vm) : CreateColumnHeader(info, fieldDef),
+            Width = new DataGridLength(width),
+            IsReadOnly = info.IsReadOnly,
+            CellTemplate = CreateTextCellTemplate(info.AttributeName, fieldDef, vm),
+            CellEditingTemplate = isColumnReadOnly ? null : CreateTextEditingTemplate(info.AttributeName, fieldDef)
+        };
     }
 
     /// <summary>

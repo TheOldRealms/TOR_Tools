@@ -459,7 +459,7 @@ public class CrossReferenceService
         if (schema.Fields == null || schema.Fields.Count == 0) return 0;
 
         var linkedFieldsBySource = schema.Fields
-            .Where(kvp => kvp.Value.Type == "crossReference"
+            .Where(kvp => kvp.Value.Editor == "crossReference"
                           && kvp.Value.CrossReference != null
                           && !string.IsNullOrEmpty(kvp.Value.CrossReference.SourceFile)
                           && kvp.Value.CrossReference.SourceValuePath != null
@@ -950,7 +950,7 @@ public class CrossReferenceService
 
         Dictionary<string, List<string>> crossRefData;
 
-        if (fieldDef.Type == "reverseCrossReference")
+        if (fieldDef.Editor == "reverseCrossReference")
         {
             crossRefData = LoadReverseCrossReferences(sourceFilePath, config);
             Console.Error.WriteLine($"[CrossRef] Loaded {crossRefData.Count} reverse references for {fieldName} from {config.SourceFile}");

@@ -23,14 +23,12 @@
     "id": {
       "displayName": "ID",
       "description": "Combined ID: vanilla hash + conversation ID + race (e.g., 'GAsVO8cZ.arena_master_tournament_meet_orc').",
-      "type": "string",
       "order": 1,
       "width": 280
     },
     "translation_key": {
       "displayName": "Translation Key",
       "description": "The translation key (e.g., 'str_tor_arena_orc'). Used in the {=key} prefix.",
-      "type": "string",
       "order": 99,
       "width": 220,
       "linkedField": true,
@@ -39,7 +37,6 @@
     "category": {
       "displayName": "Category",
       "description": "Category for organization (e.g., 'Arena', 'Tavern', 'Lords').",
-      "type": "string",
       "order": 3,
       "width": 120,
       "linkedField": true
@@ -47,7 +44,6 @@
     "suffix": {
       "displayName": "Suffix",
       "description": "Race/culture suffix for the string variation (e.g., 'orc', 'dwarf').",
-      "type": "string",
       "order": 4,
       "width": 80,
       "linkedField": true
@@ -55,7 +51,6 @@
     "vanilla_text": {
       "displayName": "Vanilla Text",
       "description": "Original vanilla English text (for reference, stored in metadata).",
-      "type": "string",
       "order": 5,
       "width": 300,
       "linkedField": true,
@@ -65,7 +60,6 @@
     "text": {
       "displayName": "Override Text",
       "description": "Override text with localization key prefix (e.g., '{=str_tor_arena_orc}Lookin' ta bash...').",
-      "type": "string",
       "order": 6,
       "width": 500,
       "multiline": true
@@ -73,7 +67,7 @@
     "tags": {
       "displayName": "Tags",
       "description": "Conditional tags - when this override applies (e.g., IsOrcTag for Orc characters).",
-      "type": "tagList",
+      "editor": "tagList",
       "order": 7,
       "width": 150,
       "tagList": {
@@ -92,7 +86,6 @@
     "comment": {
       "displayName": "Comment",
       "description": "Notes about this override (stored in metadata).",
-      "type": "string",
       "order": 8,
       "width": 200,
       "linkedField": true

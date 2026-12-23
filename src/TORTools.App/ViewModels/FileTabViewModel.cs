@@ -792,7 +792,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         }
 
         var config = fieldDef.CrossReference;
-        var isReverseCrossRef = fieldDef.Type == "reverseCrossReference";
+        var isReverseCrossRef = fieldDef.Editor == "reverseCrossReference";
 
         // For reverse cross-references, navigate to the SOURCE file (e.g., lords file)
         // For forward cross-references, navigate to the TARGET file (e.g., traits file)

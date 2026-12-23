@@ -361,7 +361,7 @@ public class FileLoaderService
 
         // Add reverse cross-reference fields (e.g., UsedBy)
         var reverseCrossRefFields = context.Schema.Fields
-            .Where(f => f.Value.Type == "reverseCrossReference" && f.Value.Hidden != true)
+            .Where(f => f.Value.Editor == "reverseCrossReference" && f.Value.Hidden != true)
             .OrderBy(f => f.Value.Order)
             .Select(f => f.Key)
             .ToList();
@@ -482,7 +482,7 @@ public class FileLoaderService
         // Debug: show all fields including hidden status
         foreach (var field in context.Schema.Fields)
         {
-            Console.WriteLine($"[DiscoverColumns] Field: {field.Key}, Hidden: {field.Value.Hidden}, Type: {field.Value.Type}");
+            Console.WriteLine($"[DiscoverColumns] Field: {field.Key}, Hidden: {field.Value.Hidden}, Editor: {field.Value.Editor}");
         }
 
         context.ColumnNames.Clear();
@@ -529,7 +529,7 @@ public class FileLoaderService
             string? value = null;
 
             // Check if this is a localizationId field (virtual field extracting key from source attribute)
-            if (fieldDef?.Type == "localizationId")
+            if (fieldDef?.Editor == "localizationId")
             {
                 var sourceAttribute = fieldDef.SourceAttribute ?? "name";
                 var sourceAttr = entry.GetAttribute(sourceAttribute);
@@ -573,7 +573,7 @@ public class FileLoaderService
                 string? value = null;
 
                 // Check if this is a localizationId field
-                if (fieldDef?.Type == "localizationId")
+                if (fieldDef?.Editor == "localizationId")
                 {
                     var sourceAttribute = fieldDef.SourceAttribute ?? "name";
                     var sourceAttr = entry.GetAttribute(sourceAttribute);

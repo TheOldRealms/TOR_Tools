@@ -8,28 +8,25 @@
     "id": {
       "displayName": "ID",
       "description": "Unique identifier for this weapon.",
-      "type": "string",
       "order": 1,
       "width": 280
     },
     "name": {
       "displayName": "Name",
       "description": "Display name with localization key (e.g., {=str_id}Display Text).",
-      "type": "string",
       "order": 2,
       "width": 200
     },
     "crafting_template": {
       "displayName": "Crafting Template",
       "description": "Crafting template ID for smithing.",
-      "type": "string",
       "order": 10,
       "width": 180
     },
     "OpenPartsEditor": {
       "displayName": "Parts",
       "description": "Open the visual 3D weapon parts editor.",
-      "type": "action",
+      "editor": "action",
       "actionType": "openWeaponPartsEditor",
       "order": 11,
       "width": 60
@@ -37,7 +34,7 @@
     "culture": {
       "displayName": "Culture",
       "description": "Cultural origin of this weapon. Click to navigate to culture definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 15,
       "width": 140,
@@ -54,7 +51,7 @@
       "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this weapon (from extended properties).",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 16,
       "width": 100,
@@ -72,7 +69,7 @@
     "is_merchandise": {
       "displayName": "Merchandise",
       "description": "Whether this item appears in shops.",
-      "type": "enum",
+      "editor": "enum",
       "order": 20,
       "width": 90,
       "default": "true",
@@ -84,7 +81,6 @@
     "value": {
       "displayName": "Value",
       "description": "Base price in denars.",
-      "type": "int",
       "min": 0,
       "max": 1000000,
       "order": 21,
@@ -94,7 +90,7 @@
       "notInXml": true,
       "displayName": "Damage",
       "description": "Damage type proportions dealt by this weapon.",
-      "type": "tupleList",
+      "editor": "tupleList",
       "order": 65,
       "width": 180,
       "tupleList": {
@@ -113,7 +109,7 @@
       "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Click to navigate to trait definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "order": 70,
       "width": 200,
       "crossReference": {
@@ -128,7 +124,6 @@
     "blade_id": {
       "displayName": "Blade ID",
       "description": "Crafting piece ID for the blade component.",
-      "type": "string",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Blade']/@id",
       "order": 30,
@@ -138,7 +133,6 @@
     "blade_scale": {
       "displayName": "Blade Scale",
       "description": "Scale factor for the blade piece (default 100).",
-      "type": "int",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Blade']/@scale_factor",
       "order": 31,
@@ -148,7 +142,6 @@
     "handle_id": {
       "displayName": "Handle ID",
       "description": "Crafting piece ID for the handle component.",
-      "type": "string",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Handle']/@id",
       "order": 32,
@@ -158,7 +151,6 @@
     "handle_scale": {
       "displayName": "Handle Scale",
       "description": "Scale factor for the handle piece (default 100).",
-      "type": "int",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Handle']/@scale_factor",
       "order": 33,
@@ -168,7 +160,6 @@
     "guard_id": {
       "displayName": "Guard ID",
       "description": "Crafting piece ID for the guard component.",
-      "type": "string",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Guard']/@id",
       "order": 34,
@@ -178,7 +169,6 @@
     "guard_scale": {
       "displayName": "Guard Scale",
       "description": "Scale factor for the guard piece (default 100).",
-      "type": "int",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Guard']/@scale_factor",
       "order": 35,
@@ -188,7 +178,6 @@
     "pommel_id": {
       "displayName": "Pommel ID",
       "description": "Crafting piece ID for the pommel component.",
-      "type": "string",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Pommel']/@id",
       "order": 36,
@@ -198,7 +187,6 @@
     "pommel_scale": {
       "displayName": "Pommel Scale",
       "description": "Scale factor for the pommel piece (default 100).",
-      "type": "int",
       "nested": true,
       "nestedPath": "Pieces/Piece[@Type='Pommel']/@scale_factor",
       "order": 37,

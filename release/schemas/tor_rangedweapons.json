@@ -8,21 +8,19 @@
     "id": {
       "displayName": "ID",
       "description": "Unique identifier for this weapon.",
-      "type": "string",
       "order": 1,
       "width": 280
     },
     "name": {
       "displayName": "Name",
       "description": "Display name shown in-game. Localization key is preserved automatically when editing.",
-      "type": "string",
       "order": 2,
       "width": 200
     },
     "Type": {
       "displayName": "Type",
       "description": "Weapon type category.",
-      "type": "enum",
+      "editor": "enum",
       "order": 5,
       "width": 100,
       "enumValues": [
@@ -36,7 +34,7 @@
     "culture": {
       "displayName": "Culture",
       "description": "Cultural origin of this weapon. Click to navigate to culture definition.",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 10,
       "width": 140,
@@ -53,7 +51,7 @@
       "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this weapon (from extended properties).",
-      "type": "crossReference",
+      "editor": "crossReference",
       "renderAs": "dropdown",
       "order": 11,
       "width": 100,
@@ -71,7 +69,7 @@
     "is_merchandise": {
       "displayName": "Merchandise",
       "description": "Whether this item appears in shops.",
-      "type": "enum",
+      "editor": "enum",
       "order": 15,
       "width": 90,
       "default": "true",
@@ -83,7 +81,6 @@
     "value": {
       "displayName": "Value",
       "description": "Base price in denars.",
-      "type": "int",
       "min": 0,
       "max": 1000000,
       "order": 20,
@@ -92,35 +89,31 @@
     "weight": {
       "displayName": "Weight",
       "description": "Item weight in kg.",
-      "type": "float",
       "order": 21,
       "width": 70
     },
     "appearance": {
       "displayName": "Appearance",
       "description": "Rarity/spawn frequency of the item.",
-      "type": "float",
       "order": 22,
       "width": 80
     },
     "difficulty": {
       "displayName": "Difficulty",
       "description": "Skill requirement to use effectively.",
-      "type": "int",
       "order": 25,
       "width": 70
     },
     "mesh": {
       "displayName": "Mesh",
       "description": "3D mesh asset name.",
-      "type": "string",
       "order": 30,
       "width": 200
     },
     "weapon_class": {
       "displayName": "Weapon Class",
       "description": "Vanilla weapon class on the nested Weapon component.",
-      "type": "enum",
+      "editor": "enum",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@weapon_class",
       "order": 40,
@@ -140,7 +133,7 @@
     "ammo_class": {
       "displayName": "Ammo Class",
       "description": "Projectile/ammo class accepted by this weapon.",
-      "type": "enum",
+      "editor": "enum",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@ammo_class",
       "order": 41,
@@ -159,7 +152,6 @@
     "weapon_length": {
       "displayName": "Length",
       "description": "Weapon length (cm).",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@weapon_length",
       "order": 42,
@@ -169,7 +161,6 @@
     "missile_speed": {
       "displayName": "Missile Speed",
       "description": "Launch speed of the projectile.",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@missile_speed",
       "order": 43,
@@ -179,7 +170,6 @@
     "accuracy": {
       "displayName": "Accuracy",
       "description": "Accuracy rating (0-100).",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@accuracy",
       "order": 44,
@@ -189,7 +179,6 @@
     "thrust_speed": {
       "displayName": "Thrust Speed",
       "description": "Thrust attack speed.",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@thrust_speed",
       "order": 45,
@@ -199,7 +188,6 @@
     "speed_rating": {
       "displayName": "Speed Rating",
       "description": "Overall weapon speed rating.",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@speed_rating",
       "order": 46,
@@ -209,7 +197,6 @@
     "thrust_damage": {
       "displayName": "Thrust Damage",
       "description": "Damage dealt on thrust/launch.",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@thrust_damage",
       "order": 47,
@@ -219,7 +206,7 @@
     "thrust_damage_type": {
       "displayName": "Damage Type",
       "description": "Vanilla damage type.",
-      "type": "enum",
+      "editor": "enum",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@thrust_damage_type",
       "order": 48,
@@ -234,7 +221,6 @@
     "ammo_limit": {
       "displayName": "Ammo Limit",
       "description": "Max rounds carried by this weapon (per stack).",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@ammo_limit",
       "order": 49,
@@ -244,7 +230,6 @@
     "reload_phase_count": {
       "displayName": "Reload Phases",
       "description": "Number of reload phases (crossbows/muskets use 2-3).",
-      "type": "int",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@reload_phase_count",
       "order": 50,
@@ -254,7 +239,6 @@
     "item_usage": {
       "displayName": "Item Usage",
       "description": "Vanilla item_usage animation set key.",
-      "type": "string",
       "nested": true,
       "nestedPath": "ItemComponent/Weapon/@item_usage",
       "order": 51,
@@ -265,7 +249,7 @@
       "notInXml": true,
       "displayName": "Damage",
       "description": "Damage type proportions dealt by this weapon.",
-      "type": "tupleList",
+      "editor": "tupleList",
       "order": 65,
       "width": 180,
       "tupleList": {
@@ -284,7 +268,7 @@
       "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties).",
-      "type": "crossReference",
+      "editor": "crossReference",
       "order": 70,
       "width": 200,
       "crossReference": {

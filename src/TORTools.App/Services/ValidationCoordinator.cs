@@ -253,7 +253,7 @@ public class ValidationCoordinator
 
         // Find all crossReference fields
         var crossRefFields = context.Schema.Fields
-            .Where(f => f.Value.Type == "crossReference" && f.Value.CrossReference != null)
+            .Where(f => f.Value.Editor == "crossReference" && f.Value.CrossReference != null)
             .ToList();
 
         if (!crossRefFields.Any()) return;
