@@ -4485,6 +4485,17 @@ public partial class FileTabView : UserControl
     /// <summary>
     /// Handles click on validation panel header to toggle expansion.
     /// </summary>
+    /// <summary>Copies every validation issue, one per line, to the clipboard.</summary>
+    protected async void OnCopyValidationIssuesClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        e.Handled = true; // don't also toggle the panel
+        if (DataContext is not FileTabViewModel vm) return;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard == null) return;
+        var lines = vm.ValidationIssues.Select(i => i.ToString());
+        await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, Path.GetFileName(vm.FilePath) + "\n" + string.Join("\n", lines));
+    }
+
     protected void OnValidationHeaderClick(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (DataContext is FileTabViewModel vm)

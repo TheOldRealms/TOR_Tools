@@ -1130,6 +1130,18 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
         // Check if this is a nested field
         var fieldDef = GetFieldDefinition(e.ColumnName);
+
+        // A typed value that lives in another file (e.g. Add. HP in tor_extendedunitproperties.xml):
+        // save skips these columns, so write it to that file now, as the dropdowns and dialogs do.
+        var crossRef = fieldDef?.CrossReference;
+        if (crossRef != null && !string.IsNullOrEmpty(crossRef.SourceFile)
+            && crossRef.ValueType is "int" or "string" or "enum")
+        {
+            var localKey = rowVm[crossRef.LocalKeyField ?? "id"] ?? "";
+            if (!string.IsNullOrEmpty(localKey))
+                UpdateCrossReferenceValue(e.ColumnName, localKey, e.NewValue);
+        }
+
         var nestedPath = (fieldDef?.Nested == true) ? fieldDef.NestedPath : null;
 
         // Create and execute an edit command
