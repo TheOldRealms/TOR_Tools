@@ -148,14 +148,30 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     public event EventHandler<CellSelectionEventArgs>? CellSelected;
 
     /// <summary>
-    /// Selects a specific cell.
+    /// Selects a specific cell. rowIndex is the row's position in the whole file
+    /// (RowNumber - 1); the grid shows DisplayRows, so it is converted to the
+    /// row's position there (they differ while a search is active).
     /// </summary>
     public void SelectCell(int rowIndex, string? columnName)
     {
-        SelectedIndex = rowIndex;
+        SelectedIndex = ToDisplayIndex(rowIndex);
         SelectedColumn = columnName;
         CellSelected?.Invoke(this, new CellSelectionEventArgs(rowIndex, columnName));
     }
+
+    /// <summary>
+    /// The row selected in the grid, or null. Use this rather than Rows[SelectedIndex]:
+    /// SelectedIndex counts in DisplayRows, which is only part of Rows while searching.
+    /// </summary>
+    public EntryRowViewModel? SelectedRow =>
+        SelectedIndex >= 0 && SelectedIndex < DisplayRows.Count ? DisplayRows[SelectedIndex] : null;
+
+    /// <summary>
+    /// Converts a position in the whole file (Rows) to the position in DisplayRows,
+    /// or -1 if that row is hidden by the search.
+    /// </summary>
+    private int ToDisplayIndex(int rowIndex) =>
+        rowIndex >= 0 && rowIndex < Rows.Count ? DisplayRows.IndexOf(Rows[rowIndex]) : -1;
 
     /// <summary>
     /// Selects an entire row (clears column selection).
@@ -882,7 +898,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     {
         if (issue == null) return;
 
-        SelectedIndex = issue.RowIndex;
+        SelectedIndex = ToDisplayIndex(issue.RowIndex);
         // The DataGrid should auto-scroll to the selected row
     }
 
@@ -1428,7 +1444,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void AddRow()
     {
-        AddRowAtIndex(SelectedIndex >= 0 ? SelectedIndex + 1 : XmlEntries.Count);
+        AddRowAtIndex(SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : XmlEntries.Count);
     }
 
     /// <summary>
@@ -1437,7 +1453,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void InsertRowAbove()
     {
-        AddRowAtIndex(SelectedIndex >= 0 ? SelectedIndex : 0);
+        AddRowAtIndex(SelectedRow != null ? Rows.IndexOf(SelectedRow) : 0);
     }
 
     /// <summary>
@@ -1529,7 +1545,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
             MarkAsModified();
 
             // Select the new row
-            SelectedIndex = insertIndex;
+            SelectedIndex = ToDisplayIndex(insertIndex);
         }
         finally
         {

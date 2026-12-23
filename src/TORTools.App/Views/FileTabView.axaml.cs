@@ -122,9 +122,9 @@ public partial class FileTabView : UserControl
         if (e.Key == Key.Delete && !ctrl)
         {
             var grid = sender as DataGrid;
-            if (grid?.CurrentColumn != null && vm.SelectedIndex >= 0 && vm.SelectedIndex < vm.Rows.Count)
+            if (grid?.CurrentColumn != null && vm.SelectedRow != null)
             {
-                var selectedRow = vm.Rows[vm.SelectedIndex];
+                var selectedRow = vm.SelectedRow;
 
                 // Get the column's binding path (attribute name)
                 var column = grid.CurrentColumn;
@@ -242,13 +242,13 @@ public partial class FileTabView : UserControl
     /// </summary>
     private void PasteEquipmentFromClipboard(FileTabViewModel vm, string clipboardText)
     {
-        if (vm.SelectedIndex < 0 || vm.SelectedIndex >= vm.Rows.Count)
+        if (vm.SelectedRow == null)
         {
             Console.WriteLine("[Paste] No row selected for equipment paste");
             return;
         }
 
-        var selectedRow = vm.Rows[vm.SelectedIndex];
+        var selectedRow = vm.SelectedRow;
         var equipmentData = vm.ItemCatalogService!.ParseClipboardEquipment(clipboardText);
 
         Console.WriteLine($"[Paste] Parsed {equipmentData.Count} equipment slots");
@@ -658,7 +658,7 @@ public partial class FileTabView : UserControl
                 pasteButton.Click += (s, e) =>
                 {
                     // Find the row index and select it, then paste
-                    var rowIndex = vm.Rows.IndexOf(rowVm);
+                    var rowIndex = vm.DisplayRows.IndexOf(rowVm);
                     if (rowIndex >= 0)
                     {
                         vm.SelectedIndex = rowIndex;

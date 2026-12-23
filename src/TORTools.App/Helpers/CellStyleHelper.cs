@@ -137,7 +137,7 @@ public static class CellStyleHelper
     }
 
     /// <summary>
-    /// Updates the cell selection state based on the current SelectedIndex and SelectedColumn.
+    /// Updates the cell selection state based on the current SelectedRow and SelectedColumn.
     /// Call this when the cell selection changes.
     /// </summary>
     /// <param name="border">The cell border to style</param>
@@ -150,10 +150,9 @@ public static class CellStyleHelper
         string attributeName,
         FileTabViewModel vm)
     {
-        var rowIndex = rowVm.RowNumber - 1;
-
-        // Check if this specific cell is selected (not entire row)
-        var isCellSelected = vm.SelectedIndex == rowIndex &&
+        // Check if this specific cell is selected (not entire row).
+        // Compare rows, not positions: positions differ while a search is active.
+        var isCellSelected = vm.SelectedRow == rowVm &&
                             vm.SelectedColumn != null &&
                             vm.SelectedColumn.Equals(attributeName, StringComparison.OrdinalIgnoreCase);
 
