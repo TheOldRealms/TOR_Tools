@@ -95,6 +95,7 @@
       "width": 100
     },
     "ItemTraits": {
+      "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Click to navigate to trait definition.",
       "type": "crossReference",
@@ -110,6 +111,7 @@
       }
     },
     "RaceLock": {
+      "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this item (from extended properties).",
       "type": "crossReference",

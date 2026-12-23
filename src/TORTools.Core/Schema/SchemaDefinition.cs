@@ -288,6 +288,15 @@ public class FieldDefinition
     public string? NestedPath { get; set; }
 
     /// <summary>
+    /// The field is not stored in this schema's XML file: the app works it out (for example the
+    /// equipment slot columns), or reads it from another file (for example RaceLock, from
+    /// tor_extendeditemproperties.xml). The XSD check (XsdDriftTests) skips it. The app ignores it.
+    /// Fields of type reverseCrossReference, action and localizationId need no flag.
+    /// </summary>
+    [JsonPropertyName("notInXml")]
+    public bool NotInXml { get; set; }
+
+    /// <summary>
     /// When set on an equipment-set reference field (nestedPath targets
     /// Equipments/EquipmentSet[1]/@id), writing the field also mirrors the
     /// value into a sibling &lt;EquipmentSet id="..." equipmentType="Civilian"/&gt;
