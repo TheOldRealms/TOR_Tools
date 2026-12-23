@@ -165,9 +165,8 @@
       "order": 12,
       "width": 100,
       "crossReference": {
-        "targetFile": "tor_races.xml",
+        "targetFile": "tor_skins.xml",
         "targetKeyField": "id",
-        "targetDisplayField": "displayName",
         "singleValue": true
       }
     },

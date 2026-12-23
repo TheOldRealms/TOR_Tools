@@ -11,10 +11,17 @@ public class FilePathResolver
     private static string? _cachedModuleDirectory;
 
     private readonly string? _torCorePath;
+    private readonly string? _torArmoryPath;
 
     /// <param name="torCorePath">The workspace TOR_Core folder. Used when the file being edited is not
     /// inside a Modules folder next to TOR_Core (e.g. TOR_Armory kept outside the game folder).</param>
-    public FilePathResolver(string? torCorePath = null) => _torCorePath = torCorePath;
+    /// <param name="torArmoryPath">The workspace TOR_Armory folder, for files only TOR_Armory has
+    /// (e.g. tor_skins.xml, where the races are), when they are asked for from another module.</param>
+    public FilePathResolver(string? torCorePath = null, string? torArmoryPath = null)
+    {
+        _torCorePath = torCorePath;
+        _torArmoryPath = torArmoryPath;
+    }
 
     /// <summary>
     /// Clears all cached paths. Call this when reloading to ensure fresh path resolution.
@@ -141,6 +148,7 @@ public class FilePathResolver
     /// 3. tor_custom_xmls subdirectory
     /// 4. TOR_Core next to this module in the Modules folder
     /// 5. The workspace TOR_Core folder
+    /// 6. TOR_Armory/ModuleData next to this module in the Modules folder, then the workspace TOR_Armory folder
     /// </summary>
     public string? FindSourceFile(string baseDir, string fileName)
     {
@@ -172,6 +180,7 @@ public class FilePathResolver
         }
 
         // TOR_Core next to this module: Modules/TOR_Armory/ModuleData -> Modules/TOR_Core
+        string? modules = null;
         var current = baseDir;
         for (int i = 0; i < 5; i++) // Safety limit
         {
@@ -179,6 +188,7 @@ public class FilePathResolver
             if (string.IsNullOrEmpty(parent)) break;
             if (Path.GetFileName(parent).Equals("Modules", StringComparison.OrdinalIgnoreCase))
             {
+                modules = parent;
                 path = FindInTorCore(Path.Combine(parent, "TOR_Core"), fileName);
                 if (path != null) return path;
                 break;
@@ -191,6 +201,19 @@ public class FilePathResolver
         {
             path = FindInTorCore(_torCorePath, fileName);
             if (path != null) return path;
+        }
+
+        // TOR_Armory last: only for files TOR_Core does not have (e.g. tor_skins.xml)
+        foreach (var armory in new[] { modules == null ? null : Path.Combine(modules, "TOR_Armory"), _torArmoryPath })
+        {
+            if (string.IsNullOrEmpty(armory))
+                continue;
+            path = Path.Combine(armory, "ModuleData", fileName);
+            if (File.Exists(path))
+            {
+                Console.Error.WriteLine($"[FindSourceFile] Found at: {path}");
+                return path;
+            }
         }
 
         Console.Error.WriteLine($"[FindSourceFile] Not found: {fileName}");

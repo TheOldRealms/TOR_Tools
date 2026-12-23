@@ -370,6 +370,9 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     public SchemaDefinition? Schema => Context.Schema;
 
+    /// <summary>The rule files (JSON schemas, XSDs) that could not be read when this file opened.</summary>
+    public IReadOnlyList<SchemaLoadError> SchemaLoadErrors => _fileEditManager.SchemaLoadErrors;
+
     /// <summary>
     /// Whether this file type has nested variations (e.g., equipment sets with multiple variations per roster).
     /// Used to show/hide variation-specific menu items.
@@ -464,8 +467,14 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         new UndoRedoService(),
         new CrossReferenceService(),
         new TupleListService(),
-        new FilePathResolver(new WorkspaceService().LoadConfig().TorCorePath))
+        CreateFilePathResolver())
     {
+    }
+
+    private static FilePathResolver CreateFilePathResolver()
+    {
+        var config = new WorkspaceService().LoadConfig();
+        return new FilePathResolver(config.TorCorePath, config.TorArmoryPath);
     }
 
     private static FileEditManager CreateFileEditManager(string filePath)

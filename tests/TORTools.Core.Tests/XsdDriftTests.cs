@@ -25,9 +25,7 @@ public class XsdDriftTests
     private static readonly Dictionary<string, string> NoXmlFile = new()
     {
         ["tor_attributes.json"] = "a view of the attributes in tor_extendedunitproperties.xml (its sourceFile); no file of its own",
-        ["tor_races.json"] = "no tor_races.xml exists in any module",
         ["tor_tags.json"] = "no tor_tags.xml exists in any module; the tag editor falls back to the knownTags in tor_strings.json",
-        ["tor_townspeople.json"] = "has no \"file\", so it never loads (hub TT4)",
     };
 
     /// <summary>
@@ -136,14 +134,20 @@ public class XsdDriftTests
         {
             var name = Path.GetFileName(path);
             var schema = JsonSerializer.Deserialize<SchemaDefinition>(File.ReadAllText(path), JsonOptions);
-            if (schema == null || string.IsNullOrEmpty(schema.FileName))
+            // A schema for several files (filePattern) is checked against the XSD of the first one found.
+            var fileName = string.IsNullOrEmpty(schema?.FileName) && !string.IsNullOrEmpty(schema?.FilePattern)
+                ? contracts.Modules.Select(m => Path.Combine(m, "ModuleData")).Where(Directory.Exists)
+                    .SelectMany(d => Directory.EnumerateFiles(d, schema.FilePattern, SearchOption.AllDirectories))
+                    .Select(Path.GetFileName).FirstOrDefault()
+                : schema?.FileName;
+            if (schema == null || string.IsNullOrEmpty(fileName))
             {
-                results.Add(new SchemaResult(name, null, "the JSON schema has no \"file\"", new()));
+                results.Add(new SchemaResult(name, null, "the JSON schema has no \"file\", or no file matches its \"filePattern\"", new()));
                 continue;
             }
 
-            var xsd = contracts.FindXsd(schema.FileName, out var reason);
-            var index = xsd == null ? null : contracts.IndexFor(schema.FileName);
+            var xsd = contracts.FindXsd(fileName, out var reason);
+            var index = xsd == null ? null : contracts.IndexFor(fileName);
             if (xsd == null || index == null)
             {
                 results.Add(new SchemaResult(name, null, reason, new()));

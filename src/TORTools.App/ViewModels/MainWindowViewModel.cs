@@ -156,6 +156,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _workspaceService = workspaceService;
         _config = _workspaceService.LoadConfig();
         _schemaService = new SchemaService();
+        ShowSchemaLoadErrors(_schemaService.LoadErrors);
         _itemCatalogService = new ItemCatalogService();
         _factionCatalogService = new FactionCatalogService();
         _xmlDocumentService = new XmlDocumentService();
@@ -323,7 +324,26 @@ public partial class MainWindowViewModel : ViewModelBase
 
         StatusMessage = $"Opened {newTab.Title}";
         RowCountText = $"{newTab.Rows.Count} entries";
+
+        // Its XSD is read now, when the file first opens, so a broken XSD shows up here
+        ShowSchemaLoadErrors(newTab.SchemaLoadErrors);
     }
+
+    /// <summary>
+    /// Shows the rule files (JSON schemas, XSDs) that could not be read, so a broken one
+    /// is not skipped without a word: its file would just have fewer columns or checks.
+    /// </summary>
+    private void ShowSchemaLoadErrors(IReadOnlyList<SchemaLoadError> errors)
+    {
+        // Each tab reads the rule files again, so show each error once, not on every file opened
+        var newErrors = errors.Where(e => _shownSchemaLoadErrors.Add(e)).ToList();
+        if (newErrors.Count == 0)
+            return;
+        ErrorMessage = "Some rule files could not be read:" + Environment.NewLine + Environment.NewLine +
+            string.Join(Environment.NewLine, newErrors.Select(e => e.ToString()));
+    }
+
+    private readonly HashSet<SchemaLoadError> _shownSchemaLoadErrors = new();
 
     /// <summary>
     /// Handles request to open a translation sheet tab.

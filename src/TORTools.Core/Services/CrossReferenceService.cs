@@ -722,17 +722,17 @@ public class CrossReferenceService
 
         try
         {
-            var doc = XDocument.Load(targetFilePath);
-            var root = doc.Root;
-            if (root == null)
-                return result;
-
-            foreach (var entry in root.Elements())
+            // Read the root's child elements as a stream: only their key attribute is needed, and a
+            // target can be large (TOR_Armory's tor_skins.xml, where the races are, is 6.6MB).
+            using var reader = System.Xml.XmlReader.Create(targetFilePath,
+                new System.Xml.XmlReaderSettings { IgnoreComments = true, DtdProcessing = System.Xml.DtdProcessing.Ignore });
+            while (reader.Read())
             {
-                var keyAttr = entry.Attribute(keyField);
-                if (keyAttr != null && !string.IsNullOrEmpty(keyAttr.Value))
+                if (reader.NodeType == System.Xml.XmlNodeType.Element && reader.Depth == 1)
                 {
-                    result.Add(keyAttr.Value);
+                    var key = reader.GetAttribute(keyField);
+                    if (!string.IsNullOrEmpty(key))
+                        result.Add(key);
                 }
             }
 
@@ -835,13 +835,16 @@ public class CrossReferenceService
 
         try
         {
-            var doc = XDocument.Load(targetFilePath);
-            foreach (var element in doc.Root?.Elements() ?? Enumerable.Empty<XElement>())
+            // Streamed like LoadTargetKeys: only the root's child elements' attributes are needed
+            using var reader = System.Xml.XmlReader.Create(targetFilePath,
+                new System.Xml.XmlReaderSettings { IgnoreComments = true, DtdProcessing = System.Xml.DtdProcessing.Ignore });
+            while (reader.Read())
             {
-                var key = element.Attribute(keyField)?.Value;
+                if (reader.NodeType != System.Xml.XmlNodeType.Element || reader.Depth != 1)
+                    continue;
+                var key = reader.GetAttribute(keyField);
                 // Prefer display_description (player-friendly), fallback to description
-                var description = element.Attribute("display_description")?.Value
-                               ?? element.Attribute("description")?.Value;
+                var description = reader.GetAttribute("display_description") ?? reader.GetAttribute("description");
 
                 if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(description))
                 {

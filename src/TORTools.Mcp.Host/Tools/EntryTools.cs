@@ -103,7 +103,7 @@ public class EntryTools(IDocumentStore documentStore)
         };
     }
 
-    [McpServerTool, Description("Update attributes of an existing entry. Changes are auto-saved.")]
+    [McpServerTool, Description("Update attributes of an existing entry. Changes are auto-saved. Only fields from get_schema, or attributes the entry already has; nested values (child elements, e.g. equipment slots) are edited in the app.")]
     public UpdateEntryResult update_entry(
         [Description("File name (e.g., 'tor_armors.xml')")]
         string file,
@@ -134,6 +134,31 @@ public class EntryTools(IDocumentStore documentStore)
                 Success = false,
                 Error = "No attributes provided to update."
             };
+        }
+
+        // Every name is written as an attribute of the entry. Refuse a name that is not one, so it is not
+        // added where the game never reads it (e.g. Leg="Item..." on an EquipmentRoster, where Leg is a slot).
+        var existing = documentStore.GetEntry(file, id);
+        if (existing != null)
+        {
+            var schema = documentStore.GetSchema(file);
+            var refused = attrDict.Keys
+                .Select(name => (name, field: schema?.GetField(name)))
+                .Select(f => f.field is { Nested: true }
+                    ? $"'{f.name}' is in a child element ({f.field.NestedPath}), not an attribute: edit it in the app"
+                    : f.field == null && existing.GetAttribute(f.name) == null
+                        ? $"'{f.name}' is not a field of {file} and not an attribute of '{id}'"
+                        : null)
+                .Where(problem => problem != null)
+                .ToList();
+            if (refused.Count > 0)
+            {
+                return new UpdateEntryResult
+                {
+                    Success = false,
+                    Error = "Nothing was written. " + string.Join("; ", refused) + ". Use get_schema to see the fields."
+                };
+            }
         }
 
         var success = documentStore.UpdateEntry(file, id, attrDict);

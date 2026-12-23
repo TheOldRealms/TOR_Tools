@@ -14,6 +14,23 @@ public class SchemaDefinition
     public string FileName { get; set; } = "";
 
     /// <summary>
+    /// Used in place of "file" when one schema covers several files, with * standing for any text
+    /// (e.g., "tor_townspeople_*.xml" for one file per culture).
+    /// </summary>
+    [JsonPropertyName("filePattern")]
+    public string? FilePattern { get; set; }
+
+    /// <summary>True when the file name matches FilePattern (case is ignored, as Windows does).</summary>
+    public bool MatchesPattern(string fileName)
+    {
+        if (string.IsNullOrEmpty(FilePattern))
+            return false;
+        var regex = "^" + System.Text.RegularExpressions.Regex.Escape(FilePattern).Replace("\\*", ".*") + "$";
+        return System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(fileName), regex,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    /// <summary>
     /// Display name for the file (e.g., "Melee Weapons").
     /// </summary>
     [JsonPropertyName("displayName")]

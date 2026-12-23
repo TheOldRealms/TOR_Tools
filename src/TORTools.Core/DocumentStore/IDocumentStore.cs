@@ -82,6 +82,12 @@ public interface IDocumentStore
     SchemaDefinition? GetSchema(string fileKey);
 
     /// <summary>
+    /// Rule files (JSON schemas, XSDs) that could not be read so far. An XSD is read when a file
+    /// that uses it is first asked for.
+    /// </summary>
+    IReadOnlyList<SchemaLoadError> SchemaLoadErrors { get; }
+
+    /// <summary>
     /// Finds all entries that reference a given ID.
     /// </summary>
     List<ReferenceResult> FindReferences(string targetId, string? sourceFileKey = null);

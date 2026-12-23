@@ -532,6 +532,8 @@ public class StandaloneDocumentStore : IDocumentStore
         return newEntry;
     }
 
+    public IReadOnlyList<SchemaLoadError> SchemaLoadErrors => _schemaService.LoadErrors;
+
     public SchemaDefinition? GetSchema(string fileKey)
     {
         // Try by file key directly
