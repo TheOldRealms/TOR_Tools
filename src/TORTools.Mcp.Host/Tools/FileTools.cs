@@ -68,22 +68,28 @@ public class FileTools(IDocumentStore documentStore)
                 Found = false,
                 Error = noXsd != null
                     ? $"No schema for '{file}'. {noXsd.Warning}"
-                    : $"No schema found for '{file}'. Use list_files to see available files."
+                    : $"No schema found for '{file}'. Use list_files to see available files.",
+                LoadErrors = LoadErrors()
             };
         }
 
         return new GetSchemaResult
         {
             Found = true,
-            Schema = MapSchema(schema)
+            Schema = MapSchema(schema),
+            LoadErrors = LoadErrors()
         };
+
+        // Rule files that could not be read, so a missing schema or rule can be told apart from a broken one
+        List<string>? LoadErrors() =>
+            documentStore.SchemaLoadErrors.Count == 0 ? null : documentStore.SchemaLoadErrors.Select(e => e.ToString()).ToList();
     }
 
     private static SchemaDto MapSchema(SchemaDefinition schema)
     {
         return new SchemaDto
         {
-            FileName = schema.FileName,
+            FileName = string.IsNullOrEmpty(schema.FileName) ? schema.FilePattern ?? "" : schema.FileName,
             DisplayName = schema.DisplayName,
             Description = schema.Description,
             RootElement = schema.RootElement,
@@ -173,6 +179,11 @@ public class GetSchemaResult
 
     [JsonPropertyName("schema")]
     public SchemaDto? Schema { get; set; }
+
+    /// <summary>Rule files (JSON schemas, XSDs) that could not be read. Left out when there are none.</summary>
+    [JsonPropertyName("load_errors")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? LoadErrors { get; set; }
 }
 
 public class SchemaDto

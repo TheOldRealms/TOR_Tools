@@ -26,6 +26,12 @@ public interface ISchemaService
     /// Reloads all schemas from disk.
     /// </summary>
     void ReloadSchemas();
+
+    /// <summary>
+    /// Rule files that could not be read: broken JSON schemas, a missing schemas folder, and XSD
+    /// contracts that failed to parse (an XSD is read when a file that uses it is first opened).
+    /// </summary>
+    IReadOnlyList<SchemaLoadError> LoadErrors { get; }
 }
 
 /// <summary>
@@ -36,7 +42,9 @@ public class SchemaService : ISchemaService
     private readonly string _schemasPath;
     private readonly XsdContracts? _contracts;
     private readonly Dictionary<string, SchemaDefinition> _schemas = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<SchemaDefinition> _patternSchemas = new();
     private readonly HashSet<SchemaDefinition> _contractApplied = new();
+    private readonly List<SchemaLoadError> _loadErrors = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -83,11 +91,15 @@ public class SchemaService : ISchemaService
     private void LoadSchemas()
     {
         _schemas.Clear();
+        _patternSchemas.Clear();
         _contractApplied.Clear();
+        _loadErrors.Clear();
 
         if (!Directory.Exists(_schemasPath))
         {
             Console.Error.WriteLine($"[SchemaService] Schemas directory not found: {_schemasPath}");
+            _loadErrors.Add(new SchemaLoadError(_schemasPath,
+                "the schemas folder was not found, so no file has columns, dropdowns or checks."));
             return;
         }
 
@@ -107,28 +119,46 @@ public class SchemaService : ISchemaService
                         Console.Error.WriteLine($"[SchemaService]   -> Has MergedDataFile: {schema.MergedDataFile.FileName}");
                     }
                 }
+                else if (schema != null && !string.IsNullOrEmpty(schema.FilePattern))
+                {
+                    _patternSchemas.Add(schema);
+                    Console.Error.WriteLine($"[SchemaService] Loaded schema for {schema.FilePattern}");
+                }
+                else
+                {
+                    _loadErrors.Add(new SchemaLoadError(file,
+                        "the schema has no \"file\" or \"filePattern\", so it applies to no file."));
+                }
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[SchemaService] Error loading schema {file}: {ex.Message}");
+                _loadErrors.Add(new SchemaLoadError(file,
+                    "the schema could not be read (" + ex.Message + "). Its file opens with no columns set up and no checks."));
             }
         }
 
-        Console.Error.WriteLine($"[SchemaService] Loaded {_schemas.Count} schemas from {_schemasPath}");
+        Console.Error.WriteLine($"[SchemaService] Loaded {_schemas.Count + _patternSchemas.Count} schemas from {_schemasPath}");
     }
+
+    /// <inheritdoc />
+    public IReadOnlyList<SchemaLoadError> LoadErrors =>
+        _contracts == null ? _loadErrors : _loadErrors.Concat(_contracts.LoadErrors).ToList();
 
     public SchemaDefinition? GetSchema(string fileName)
     {
         // Try exact match first
         if (_schemas.TryGetValue(fileName, out var schema))
-            return WithContract(schema);
+            return WithContract(schema, fileName);
 
         // Try without path
         var justFileName = Path.GetFileName(fileName);
         if (_schemas.TryGetValue(justFileName, out schema))
-            return WithContract(schema);
+            return WithContract(schema, justFileName);
 
-        return null;
+        // A schema that covers several files by name pattern
+        schema = _patternSchemas.FirstOrDefault(s => s.MatchesPattern(justFileName));
+        return schema == null ? null : WithContract(schema, justFileName);
     }
 
     public FieldDefinition? GetFieldDefinition(string fileName, string attributeName)
@@ -145,7 +175,8 @@ public class SchemaService : ISchemaService
 
     public IReadOnlyList<SchemaDefinition> GetAllSchemas()
     {
-        return _schemas.Values.Select(WithContract).ToList();
+        // A pattern schema gets its XSD rules when one of its files is asked for by GetSchema.
+        return _schemas.Values.Select(s => WithContract(s, s.FileName)).Concat(_patternSchemas).ToList();
     }
 
     public void ReloadSchemas()
@@ -154,10 +185,10 @@ public class SchemaService : ISchemaService
     }
 
     // Adds the XSD rules the first time a schema is asked for, so only the files in use parse their XSD.
-    private SchemaDefinition WithContract(SchemaDefinition schema)
+    private SchemaDefinition WithContract(SchemaDefinition schema, string fileName)
     {
-        if (_contracts != null && _contractApplied.Add(schema) && !_contracts.Apply(schema))
-            Console.Error.WriteLine($"[SchemaService] No XSD contract for {schema.FileName}: only the JSON schema's rules are checked");
+        if (_contracts != null && _contractApplied.Add(schema) && !_contracts.Apply(schema, fileName))
+            Console.Error.WriteLine($"[SchemaService] No XSD contract for {fileName}: only the JSON schema's rules are checked");
         return schema;
     }
 }

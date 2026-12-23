@@ -43,7 +43,7 @@
     },
     "race": {
       "displayName": "Race",
-      "description": "Race id from tor_races.xml.",
+      "description": "Race id: a race in TOR_Armory's tor_skins.xml.",
       "order": 5,
       "width": 100
     },

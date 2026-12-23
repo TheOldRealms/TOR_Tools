@@ -36,4 +36,25 @@ public class FilePathResolverTests : IDisposable
     {
         Assert.Null(new FilePathResolver().FindSourceFile(_armoryItems, FileName));
     }
+
+    [Fact]
+    public void A_TOR_Core_file_finds_the_races_in_the_workspace_TOR_Armory()
+    {
+        // tor_lords.xml (TOR_Core) offers the races of TOR_Armory's tor_skins.xml
+        var armory = Path.Combine(_root, "dev", "TOR_Armory");
+        var skins = Path.Combine(armory, "ModuleData", "tor_skins_test_only.xml");
+        File.WriteAllText(skins, """
+            <skins>
+              <race id="human"><skin gender="0" name="man" /></race>
+              <!-- a comment -->
+              <race id="necrarch" />
+            </skins>
+            """);
+        var coreModuleData = Path.Combine(_root, "game", "Modules", "TOR_Core", "ModuleData");
+
+        var found = new FilePathResolver(torArmoryPath: armory).FindSourceFile(coreModuleData, "tor_skins_test_only.xml");
+
+        Assert.Equal(skins, found);
+        Assert.Equal(new[] { "human", "necrarch" }, new CrossReferenceService().LoadTargetKeys(found!, "id"));
+    }
 }

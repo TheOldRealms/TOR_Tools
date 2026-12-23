@@ -22,6 +22,9 @@ public class FileEditManager
 
     public FileEditContext Context { get; }
 
+    /// <summary>The rule files (JSON schemas, XSDs) that could not be read for this file.</summary>
+    public IReadOnlyList<SchemaLoadError> SchemaLoadErrors => _schemaService.LoadErrors;
+
     public FileEditManager(
         FileEditContext context,
         ISchemaService schemaService,

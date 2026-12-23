@@ -25,7 +25,8 @@ public sealed record XsdFieldRule(string? Type, bool Required, IReadOnlyList<str
 public sealed class XsdContracts
 {
     private readonly Dictionary<string, XsdIndex?> _indexes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, XsdIndex> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, XsdIndex?> _byPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<SchemaLoadError> _loadErrors = new();
     private Dictionary<string, (string Module, string Path)>? _xmlFiles;
 
     public XsdContracts(WorkspaceConfig config)
@@ -116,18 +117,38 @@ public sealed class XsdContracts
         var path = FindXsd(fileName, out _);
         XsdIndex? index = null;
         if (path != null && !_byPath.TryGetValue(path, out index))
-            _byPath[path] = index = new XsdIndex(XDocument.Load(path));
+        {
+            try
+            {
+                index = new XsdIndex(XDocument.Load(path));
+            }
+            catch (Exception ex)
+            {
+                // A broken XSD must not stop the file opening: report it, and check the JSON rules only.
+                _loadErrors.Add(new SchemaLoadError(path,
+                    "the XSD could not be read (" + ex.Message + "). Files that use it are checked by their JSON schema only."));
+            }
+            _byPath[path] = index;
+        }
         _indexes[fileName] = index;
         return index;
     }
+
+    /// <summary>The XSD files that could not be read so far. An XSD is read when a file that uses it is first opened.</summary>
+    public IReadOnlyList<SchemaLoadError> LoadErrors => _loadErrors;
 
     /// <summary>
     /// Puts the XSD rule of each field on FieldDefinition.Xsd. Returns false when the file has no XSD
     /// (the schema is then left as it is).
     /// </summary>
-    public bool Apply(SchemaDefinition schema)
+    /// <param name="fileName">
+    /// The file the schema was asked for. Needed when the schema covers several files by FilePattern;
+    /// they all share the same XSD, so any one of them gives it.
+    /// </param>
+    public bool Apply(SchemaDefinition schema, string? fileName = null)
     {
-        var index = string.IsNullOrEmpty(schema.FileName) ? null : IndexFor(schema.FileName);
+        var name = string.IsNullOrEmpty(schema.FileName) ? fileName : schema.FileName;
+        var index = string.IsNullOrEmpty(name) ? null : IndexFor(Path.GetFileName(name));
         if (index == null || !index.Has(schema.EntryElement))
             return false;
 

@@ -64,7 +64,6 @@ public class WorkspaceService : IWorkspaceService
         ["tor_cc_options.xml"] = ("Configuration", "Character Creation Options"),
         ["tor_skillsets.xml"] = ("Unit Catalog", "Skill Sets"),
         ["tor_specialization_options.xml"] = ("Configuration", "Specialization Options"),
-        ["tor_races.xml"] = ("Configuration", "Races"),
 
         // Armory Metadata
         ["tor_monsters.xml"] = ("Creatures", "Monsters"),
@@ -360,6 +359,15 @@ public class WorkspaceService : IWorkspaceService
 
         // Default: use file name without extension
         var displayName = Path.GetFileNameWithoutExtension(fileName);
+
+        // One townspeople file per culture: tor_townspeople_empire.xml -> "Townspeople - Empire"
+        const string townspeople = "tor_townspeople_";
+        if (displayName.Length > townspeople.Length
+            && displayName.StartsWith(townspeople, StringComparison.OrdinalIgnoreCase))
+        {
+            var culture = displayName[townspeople.Length..];
+            return ("Unit Catalog", "Townspeople - " + char.ToUpperInvariant(culture[0]) + culture[1..]);
+        }
 
         // Determine catalog based on file name patterns
         if (fileName.StartsWith("tor_", StringComparison.OrdinalIgnoreCase))
