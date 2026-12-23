@@ -370,6 +370,31 @@ public class CrossReferenceService
                     targetEntry.Attribute(attributeName)?.Remove();
                 }
             }
+            else if (config.SourceValuePath.Contains("/@"))
+            {
+                // Attribute on a child element, e.g. "ResourceCost/@UpkeepCost": one value
+                var (elementParts, childAttribute) = ParseSourceValuePath(config.SourceValuePath);
+                var value = newValues.Count > 0 ? newValues[0].Trim() : "";
+                var element = targetEntry;
+                foreach (var part in elementParts)
+                {
+                    var child = element.Element(part);
+                    if (child == null)
+                    {
+                        if (value.Length == 0) { element = null; break; } // nothing to remove
+                        child = new XElement(part);
+                        element.Add(child);
+                    }
+                    element = child;
+                }
+                if (element != null)
+                {
+                    if (value.Length > 0)
+                        element.SetAttributeValue(childAttribute!, value);
+                    else
+                        element.Attribute(childAttribute!)?.Remove();
+                }
+            }
             else if (valueElementName != null)
             {
                 // Find or create the container element

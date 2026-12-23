@@ -201,5 +201,11 @@
         <Style Selector="ScrollBar:horizontal">
             <Setter Property="Theme" Value="{StaticResource AlwaysVisibleScrollBarHorizontal}"/>
         </Style>
+        <!-- The Fluent DataGrid lays its rows under the scrollbars (made for scrollbars that hide).
+             Ours always show, so keep the rows beside them: the bottom row and last column stay visible. -->
+        <Style Selector="DataGrid /template/ DataGridRowsPresenter#PART_RowsPresenter">
+            <Setter Property="Grid.RowSpan" Value="1"/>
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        </Style>
     </Application.Styles>
 </Application>

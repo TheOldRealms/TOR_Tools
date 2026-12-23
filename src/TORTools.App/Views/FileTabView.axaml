@@ -216,7 +216,7 @@
                         Padding="8,4"
                         Cursor="Hand"
                         PointerPressed="OnValidationHeaderClick">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
                         <TextBlock Grid.Column="0"
                                    Text="Validation"
                                    FontWeight="SemiBold"
@@ -228,6 +228,13 @@
                                    VerticalAlignment="Center"
                                    Margin="0,0,8,0"/>
                         <Button Grid.Column="3"
+                                Content="Copy all"
+                                Click="OnCopyValidationIssuesClick"
+                                ToolTip.Tip="Copy every validation issue to the clipboard"
+                                Padding="8,2"
+                                Margin="0,0,6,0"
+                                FontSize="11"/>
+                        <Button Grid.Column="4"
                                 Content="Validate"
                                 Command="{Binding RunValidationCommand}"
                                 Padding="8,2"
@@ -238,7 +245,7 @@
                 <!-- Validation Issues List (expandable) -->
                 <Border Grid.Row="1"
                         IsVisible="{Binding IsValidationPanelExpanded}"
-                        MaxHeight="150"
+                        Height="150"
                         Background="#36393f">
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto">
