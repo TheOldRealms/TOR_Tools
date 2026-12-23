@@ -1092,7 +1092,7 @@ public partial class FileTabView : UserControl
                 var value = rowVm[attributeName];
 
                 // Check if required field is empty
-                if (string.IsNullOrEmpty(value) && fieldDef.Required)
+                if (string.IsNullOrEmpty(value) && fieldDef.IsRequired)
                 {
                     vm.ValidationManager.RegisterError(
                         rowIndex,

@@ -34,7 +34,9 @@ public interface ISchemaService
 public class SchemaService : ISchemaService
 {
     private readonly string _schemasPath;
+    private readonly XsdContracts? _contracts;
     private readonly Dictionary<string, SchemaDefinition> _schemas = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<SchemaDefinition> _contractApplied = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -42,10 +44,16 @@ public class SchemaService : ISchemaService
         AllowTrailingCommas = true
     };
 
-    public SchemaService(string? schemasPath = null)
+    /// <param name="schemasPath">The schemas/ folder; found from the app folder when null.</param>
+    /// <param name="contracts">
+    /// The XSD contracts to add to each schema (FieldDefinition.Xsd) when it is first asked for.
+    /// Null: the JSON schemas alone, with no XSD rules.
+    /// </param>
+    public SchemaService(string? schemasPath = null, XsdContracts? contracts = null)
     {
         // Default to schemas folder relative to the app
         _schemasPath = schemasPath ?? FindSchemasPath();
+        _contracts = contracts;
         LoadSchemas();
     }
 
@@ -75,6 +83,7 @@ public class SchemaService : ISchemaService
     private void LoadSchemas()
     {
         _schemas.Clear();
+        _contractApplied.Clear();
 
         if (!Directory.Exists(_schemasPath))
         {
@@ -112,12 +121,12 @@ public class SchemaService : ISchemaService
     {
         // Try exact match first
         if (_schemas.TryGetValue(fileName, out var schema))
-            return schema;
+            return WithContract(schema);
 
         // Try without path
         var justFileName = Path.GetFileName(fileName);
         if (_schemas.TryGetValue(justFileName, out schema))
-            return schema;
+            return WithContract(schema);
 
         return null;
     }
@@ -136,11 +145,19 @@ public class SchemaService : ISchemaService
 
     public IReadOnlyList<SchemaDefinition> GetAllSchemas()
     {
-        return _schemas.Values.ToList();
+        return _schemas.Values.Select(WithContract).ToList();
     }
 
     public void ReloadSchemas()
     {
         LoadSchemas();
+    }
+
+    // Adds the XSD rules the first time a schema is asked for, so only the files in use parse their XSD.
+    private SchemaDefinition WithContract(SchemaDefinition schema)
+    {
+        if (_contracts != null && _contractApplied.Add(schema) && !_contracts.Apply(schema))
+            Console.Error.WriteLine($"[SchemaService] No XSD contract for {schema.FileName}: only the JSON schema's rules are checked");
+        return schema;
     }
 }

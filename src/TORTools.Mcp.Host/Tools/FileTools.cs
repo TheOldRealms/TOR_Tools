@@ -102,7 +102,7 @@ public class FileTools(IDocumentStore documentStore)
             DisplayName = field.DisplayName ?? name,
             Description = field.Description,
             Type = field.Type,
-            Required = field.Required,
+            Required = field.IsRequired,
             ReadOnly = field.ReadOnly,
             Order = field.Order,
             Min = field.Min,

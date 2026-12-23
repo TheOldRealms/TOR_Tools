@@ -10,7 +10,6 @@
       "displayName": "ID",
       "description": "Unique identifier for this skill set.",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 240
     },

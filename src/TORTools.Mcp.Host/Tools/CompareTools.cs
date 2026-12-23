@@ -141,7 +141,7 @@ public class CompareTools(IDocumentStore documentStore)
             var value = entry.GetAttributeValue(fieldName);
 
             // Required field check
-            if (fieldDef.Required && string.IsNullOrWhiteSpace(value))
+            if (fieldDef.IsRequired && string.IsNullOrWhiteSpace(value))
             {
                 issues.Add(new ValidationIssue
                 {

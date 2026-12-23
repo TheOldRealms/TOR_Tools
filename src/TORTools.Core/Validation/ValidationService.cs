@@ -93,8 +93,8 @@ public class ValidationService : IValidationService
         var result = new ValidationResult();
         var isEmpty = IsEmpty(value);
 
-        // Required field check
-        if (fieldDef.Required && isEmpty)
+        // Required field check: the XSD contract's, or the JSON schema's (an editor rule)
+        if (fieldDef.IsRequired && isEmpty)
         {
             result.AddError(rowIndex, fieldName, $"Required field '{fieldDef.DisplayName ?? fieldName}' is empty", entryId, value);
             return result; // Skip further validation if required field is empty
@@ -104,23 +104,33 @@ public class ValidationService : IValidationService
         if (isEmpty)
             return result;
 
-        // Type-specific validation
-        switch (fieldDef.Type.ToLowerInvariant())
+        // The type comes from the XSD contract. The JSON "type" says how to show the field,
+        // so it is not used here (it was too noisy).
+        switch (fieldDef.Xsd?.Type)
         {
-            case "enum":
-                ValidateEnum(value!, fieldName, fieldDef, rowIndex, entryId, result);
+            case "float" or "double" or "decimal":
+                ValidateFloat(value!, fieldName, fieldDef, rowIndex, entryId, result);
                 break;
-            // NOTE: int/float/bool validation disabled for now - can be noisy with existing data
-            // case "int":
-            //     ValidateInt(value!, fieldName, fieldDef, rowIndex, entryId, result);
-            //     break;
-            // case "float":
-            //     ValidateFloat(value!, fieldName, fieldDef, rowIndex, entryId, result);
-            //     break;
-            // case "bool":
-            //     ValidateBool(value!, fieldName, fieldDef, rowIndex, entryId, result);
-            //     break;
+            case "int" or "integer" or "long" or "short" or "byte":
+                ValidateInt(value!, fieldName, fieldDef, rowIndex, entryId, result);
+                break;
+            case "unsignedInt" or "unsignedLong" or "unsignedShort" or "unsignedByte" or "nonNegativeInteger":
+                ValidateInt(value!, fieldName, fieldDef, rowIndex, entryId, result, mustNotBeNegative: true);
+                break;
+            case "boolean":
+                ValidateBool(value!, fieldName, fieldDef, rowIndex, entryId, result);
+                break;
         }
+
+        // Allowed values: the XSD's first (exact case, as TOR_Core's XmlSerializer reads enums),
+        // then the JSON dropdown's, which may be narrower.
+        if (fieldDef.Xsd?.Values is { Count: > 0 } xsdValues && !xsdValues.Contains(value!.Trim(), StringComparer.Ordinal))
+        {
+            result.AddError(rowIndex, fieldName, $"'{value}' is not allowed by the XSD contract. Valid: {ShortList(xsdValues)}", entryId, value);
+            return result;
+        }
+        if (fieldDef.Type.Equals("enum", StringComparison.OrdinalIgnoreCase))
+            ValidateEnum(value!, fieldName, fieldDef, rowIndex, entryId, result);
 
         // Pattern validation (generates warnings, not errors)
         if (!string.IsNullOrEmpty(fieldDef.Pattern))
@@ -131,11 +141,16 @@ public class ValidationService : IValidationService
         return result;
     }
 
-    private void ValidateInt(string value, string fieldName, FieldDefinition fieldDef, int rowIndex, string? entryId, ValidationResult result)
+    private void ValidateInt(string value, string fieldName, FieldDefinition fieldDef, int rowIndex, string? entryId, ValidationResult result, bool mustNotBeNegative = false)
     {
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
+        if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
         {
             result.AddError(rowIndex, fieldName, $"'{value}' is not a valid integer", entryId, value);
+            return;
+        }
+        if (mustNotBeNegative && intValue < 0)
+        {
+            result.AddError(rowIndex, fieldName, $"Value {intValue} must not be negative", entryId, value);
             return;
         }
 
@@ -172,7 +187,7 @@ public class ValidationService : IValidationService
     private void ValidateBool(string value, string fieldName, FieldDefinition fieldDef, int rowIndex, string? entryId, ValidationResult result)
     {
         var normalized = value.ToLowerInvariant().Trim();
-        if (normalized != "true" && normalized != "false")
+        if (normalized is not ("true" or "false" or "1" or "0")) // the XSD boolean values
         {
             result.AddError(rowIndex, fieldName, $"'{value}' is not a valid boolean (use 'true' or 'false')", entryId, value);
         }
@@ -186,13 +201,13 @@ public class ValidationService : IValidationService
         var validValues = fieldDef.EnumValues.Select(e => e.Value).ToList();
         if (!validValues.Contains(value, StringComparer.OrdinalIgnoreCase))
         {
-            var validList = string.Join(", ", validValues.Take(5));
-            if (validValues.Count > 5)
-                validList += $", ... ({validValues.Count - 5} more)";
-
-            result.AddError(rowIndex, fieldName, $"'{value}' is not a valid value. Valid: {validList}", entryId, value);
+            result.AddError(rowIndex, fieldName, $"'{value}' is not a valid value. Valid: {ShortList(validValues)}", entryId, value);
         }
     }
+
+    // The first five values, and how many more.
+    private static string ShortList(IReadOnlyCollection<string> values) =>
+        string.Join(", ", values.Take(5)) + (values.Count > 5 ? $", ... ({values.Count - 5} more)" : "");
 
     private void ValidatePattern(string value, string fieldName, FieldDefinition fieldDef, int rowIndex, string? entryId, ValidationResult result)
     {

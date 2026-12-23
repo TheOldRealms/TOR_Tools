@@ -173,10 +173,21 @@
         { "value": "HealthRegen", "displayName": "Health Regen" },
         { "value": "WindsOfMagicMax", "displayName": "Max Winds" },
         { "value": "WindsOfMagicRegen", "displayName": "Winds Regen" },
+        { "value": "PartySpeed", "displayName": "Party Speed", "description": "Applied as a percentage" },
+        { "value": "Skill", "displayName": "Skill Bonus" },
+        { "value": "ShieldHealth", "displayName": "Shield Health" },
         { "value": "ArmorPenetration", "displayName": "Armor Pen" },
+        { "value": "SpellRadius", "displayName": "Spell Radius" },
+        { "value": "MovementSpeed", "displayName": "Movement Speed" },
+        { "value": "CustomResourceGain", "displayName": "Custom Resource Gain" },
+        { "value": "MissileSpeed", "displayName": "Missile Speed" },
         { "value": "SwingSpeed", "displayName": "Swing Speed" },
-        { "value": "ReloadSpeed", "displayName": "Reload Speed" },
-        { "value": "Skill", "displayName": "Skill Bonus" }
+        { "value": "ReloadSpeed", "displayName": "Reload Speed", "description": "Percentage based" },
+        { "value": "ShieldDamage", "displayName": "Shield Damage", "description": "Percentage based: adds shield damage as a factor" },
+        { "value": "Cleave", "displayName": "Cleave", "description": "Cleaves through enemies. The value is not used." },
+        { "value": "MultiPenetration", "displayName": "Multi Penetration", "description": "Ranged weapons only. The value is not used." },
+        { "value": "ScatterShot", "displayName": "Scatter Shot", "description": "Number of projectiles for scatter shot" },
+        { "value": "ShieldPenetration", "displayName": "Shield Penetration", "description": "Arrows can penetrate shields. The value is not used." }
       ]
     },
     "StatsTuple_Value": {

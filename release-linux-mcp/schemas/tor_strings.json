@@ -22,7 +22,6 @@
       "displayName": "String ID",
       "description": "Unique string identifier. For vanilla overrides, use the hash ID (e.g., 'GAsVO8cZ').",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 250
     },
@@ -46,7 +45,6 @@
       "displayName": "Text",
       "description": "Display text with localization key prefix (e.g., '{=str_id}Display Text').",
       "type": "string",
-      "required": true,
       "order": 4,
       "width": 900,
       "multiline": true

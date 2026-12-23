@@ -1,28 +1,20 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
-using TORTools.Core.Models;
 using TORTools.Core.Schema;
-using TORTools.Core.Workspace;
 
 namespace TORTools.Core.Tests;
 
 /// <summary>
-/// Checks each JSON schema in schemas/ against the XSD contract of its XML file, so the
-/// JSON cannot name an attribute or element that the game (or TOR_Core) does not read.
+/// Checks each JSON schema in schemas/ against the XSD contract of its XML file (see XsdContracts
+/// for where each XSD comes from). The XSD is the baseline: the JSON may add stricter editor rules,
+/// but may not name what the XSD does not have, allow what it rejects, or repeat what it already says.
 ///
-/// Where the XSD comes from, for the XML file the JSON schema's "file" names:
-/// 1. TOR_Core/ModuleData/XmlSchemas/&lt;file&gt;.xsd, made by TOR_Core's Tools/XmlContracts.
-/// 2. Otherwise the game's own XSD: the module's SubModule.xml has
-///    &lt;XmlName id="Items" path="tor_items"/&gt;, where path is the file name or the
-///    folder it sits in, and the game checks it with Bannerlord/XmlSchemas/Items.xsd.
-///
-/// What is checked, for each field of the JSON schema:
-/// - a plain field: an attribute or a child element of the entry element (entryElement);
-/// - a nested field: each step of its nestedPath (for example ItemComponent/Armor/@arm_armor).
-/// Skipped: fields with "notInXml": true (not stored in this file: the app works them out, or
-/// reads them from another file such as tor_extendeditemproperties.xml), fields of type
-/// reverseCrossReference, action or localizationId (part of name), and linked fields.
+/// For each field of the JSON schema:
+/// - a plain field must be an attribute or a child element of the entry element (entryElement);
+/// - a nested field must follow its nestedPath step by step (for example ItemComponent/Armor/@arm_armor);
+/// - a dropdown (enumValues) may only offer values the XSD allows, and must offer all of them
+///   unless HiddenXsdValues says why not;
+/// - "required": true is not repeated where the XSD already requires the attribute.
+/// Skipped: fields that are not in their own XML file (XsdContracts.IsInXml).
 ///
 /// Needs the mod repos and the game: the tests skip when the workspace (the app's
 /// workspace.json, or auto-detect) does not find them.
@@ -46,38 +38,76 @@ public class XsdDriftTests
     {
     };
 
+    /// <summary>
+    /// Values the XSD allows that a JSON dropdown leaves out on purpose: "schema.json: field: value" and why.
+    /// </summary>
+    private static readonly Dictionary<string, string> HiddenXsdValues = new()
+    {
+        ["tor_statuseffects.json: type: Invalid"] = "EffectType.Invalid is the 'not set' default in TOR_Core's StatusEffectTemplate",
+        ["tor_statuseffects.json: damage_type: Invalid"] = "DamageType.Invalid is not a damage type",
+        ["tor_statuseffects.json: particle_intensity: Undefined"] = "ParticleIntensity.Undefined is the 'not set' default",
+        ["tor_triggeredeffects.json: DamageType: All"] = "DamageType.All is the count of damage types (TORDamageHelper loops up to it), not a damage type",
+        ["tor_itemtraits.json: AdditionalDamageTuple_DamageType: Invalid"] = "DamageType.Invalid is not a damage type",
+        ["tor_itemtraits.json: AdditionalDamageTuple_DamageType: All"] = "DamageType.All is the count of damage types, not a damage type",
+        ["tor_itemtraits.json: AmplifierTuple_AmplifiedDamageType: Invalid"] = "DamageType.Invalid is not a damage type",
+        ["tor_itemtraits.json: AmplifierTuple_AmplifiedDamageType: All"] = "DamageType.All is the count of damage types, not a damage type",
+        ["tor_itemtraits.json: ResistanceTuple_ResistedDamageType: Invalid"] = "DamageType.Invalid is not a damage type",
+        ["tor_itemtraits.json: StatsTuple_StatType: Invalid"] = "ItemTraitStatType.Invalid is the 'not set' default",
+    };
+
     [WorkspaceFact]
     public void Every_schema_has_an_xsd_or_is_listed()
     {
         var problems = Check().Where(r => r.Xsd == null && !NoXmlFile.ContainsKey(r.Schema))
             .Select(r => r.Schema + ": " + r.NoXsdReason).ToList();
-        string.Join(Environment.NewLine, problems).Should().BeEmpty("each JSON schema needs an XSD to check it against, or an entry in NoXmlFile");
+        Report(problems).Should().BeEmpty("each JSON schema needs an XSD to check it against, or an entry in NoXmlFile");
     }
 
     [WorkspaceFact]
     public void Every_field_is_in_the_xsd()
     {
-        var problems = Check().SelectMany(r => r.Problems)
+        var problems = Check().SelectMany(r => r.Problems).Where(p => p.Kind == Kind.NotInXsd)
             .Where(p => !KnownDrift.ContainsKey(p.Key)).Select(p => p.Key + ": " + p.Problem).ToList();
-        string.Join(Environment.NewLine, problems).Should().BeEmpty("a JSON field must name an attribute or element of the XSD, or have \"notInXml\": true");
+        Report(problems).Should().BeEmpty("a JSON field must name an attribute or element of the XSD, or have \"notInXml\": true");
+    }
+
+    [WorkspaceFact]
+    public void Dropdowns_offer_only_and_all_the_values_the_xsd_allows()
+    {
+        var problems = Check().SelectMany(r => r.Problems).Where(p => p.Kind == Kind.Values)
+            .Where(p => !HiddenXsdValues.ContainsKey(p.Key)).Select(p => p.Key + ": " + p.Problem).ToList();
+        Report(problems).Should().BeEmpty("a dropdown must offer the values the XSD allows, and no others (or say why in HiddenXsdValues)");
+    }
+
+    [WorkspaceFact]
+    public void Required_is_not_repeated_where_the_xsd_requires_it()
+    {
+        var problems = Check().SelectMany(r => r.Problems).Where(p => p.Kind == Kind.RepeatsXsd)
+            .Select(p => p.Key + ": " + p.Problem).ToList();
+        Report(problems).Should().BeEmpty("the XSD already requires these: remove \"required\": true from the JSON");
     }
 
     [WorkspaceFact]
     public void Listed_gaps_are_still_gaps()
     {
         var results = Check();
-        var fixedDrift = KnownDrift.Keys.Except(results.SelectMany(r => r.Problems).Select(p => p.Key));
+        var keys = results.SelectMany(r => r.Problems).Select(p => p.Key).ToHashSet();
+        var fixedDrift = KnownDrift.Keys.Concat(HiddenXsdValues.Keys).Where(k => !keys.Contains(k));
         var fixedFiles = NoXmlFile.Keys.Except(results.Where(r => r.Xsd == null).Select(r => r.Schema));
-        string.Join(Environment.NewLine, fixedDrift.Concat(fixedFiles)).Should().BeEmpty("these are fixed now: remove them from KnownDrift or NoXmlFile");
+        Report(fixedDrift.Concat(fixedFiles)).Should().BeEmpty("these are fixed now: remove them from KnownDrift, HiddenXsdValues or NoXmlFile");
     }
 
-    private sealed record FieldProblem(string Key, string Problem);
+    private enum Kind { NotInXsd, Values, RepeatsXsd }
+
+    private sealed record FieldProblem(Kind Kind, string Key, string Problem);
 
     private sealed record SchemaResult(string Schema, string? Xsd, string? NoXsdReason, List<FieldProblem> Problems);
 
+    private static string Report(IEnumerable<string> problems) => string.Join(Environment.NewLine, problems);
+
     private static List<SchemaResult> Check()
     {
-        var workspace = Workspace.Find()!;
+        var contracts = XsdContracts.FromSavedWorkspace();
         var results = new List<SchemaResult>();
         foreach (var path in Directory.GetFiles(FindSchemasDir(), "*.json").OrderBy(p => p, StringComparer.Ordinal))
         {
@@ -89,27 +119,43 @@ public class XsdDriftTests
                 continue;
             }
 
-            var xsd = workspace.FindXsd(schema.FileName, out var reason);
-            if (xsd == null)
+            var xsd = contracts.FindXsd(schema.FileName, out var reason);
+            var index = xsd == null ? null : contracts.IndexFor(schema.FileName);
+            if (xsd == null || index == null)
             {
                 results.Add(new SchemaResult(name, null, reason, new()));
                 continue;
             }
 
-            var index = new XsdIndex(XDocument.Load(xsd));
             var problems = new List<FieldProblem>();
             if (!index.Has(schema.EntryElement))
-                problems.Add(new FieldProblem(name + ": entryElement", "the XSD has no element " + schema.EntryElement));
+                problems.Add(new FieldProblem(Kind.NotInXsd, name + ": entryElement", "the XSD has no element " + schema.EntryElement));
             else
                 foreach (var (key, field) in schema.Fields)
                 {
-                    if (field.NotInXml || field.LinkedField || field.Type is "reverseCrossReference" or "action" or "localizationId")
+                    if (!XsdContracts.IsInXml(field))
                         continue;
-                    var problem = field.Nested && !string.IsNullOrEmpty(field.NestedPath)
-                        ? index.CheckPath(schema.EntryElement, field.NestedPath)
-                        : index.CheckMember(schema.EntryElement, key);
+                    var nested = field.Nested && !string.IsNullOrEmpty(field.NestedPath);
+                    var problem = nested ? index.CheckPath(schema.EntryElement, field.NestedPath!) : index.CheckMember(schema.EntryElement, key);
                     if (problem != null)
-                        problems.Add(new FieldProblem(name + ": " + key, problem));
+                    {
+                        problems.Add(new FieldProblem(Kind.NotInXsd, name + ": " + key, problem));
+                        continue;
+                    }
+
+                    var rule = nested ? index.PathRule(schema.EntryElement, field.NestedPath!) : index.AttributeRule(schema.EntryElement, key);
+                    if (rule == null)
+                        continue;
+                    if (!nested && rule.Required && field.Required)
+                        problems.Add(new FieldProblem(Kind.RepeatsXsd, name + ": " + key, "\"required\": true, but the XSD requires it already"));
+                    if (rule.Values is { Count: > 0 } allowed && field.EnumValues is { Count: > 0 } offered)
+                    {
+                        var values = offered.Select(v => v.Value).ToList();
+                        foreach (var extra in values.Except(allowed, StringComparer.Ordinal))
+                            problems.Add(new FieldProblem(Kind.Values, name + ": " + key + ": " + extra, "the dropdown offers a value the XSD does not allow"));
+                        foreach (var missing in allowed.Except(values, StringComparer.Ordinal))
+                            problems.Add(new FieldProblem(Kind.Values, name + ": " + key + ": " + missing, "the XSD allows this value, but the dropdown does not offer it"));
+                    }
                 }
             results.Add(new SchemaResult(name, xsd, null, problems));
         }
@@ -136,187 +182,6 @@ public class XsdDriftTests
         }
         throw new DirectoryNotFoundException("Repository schemas/ folder not found");
     }
-
-    /// <summary>The mod modules and the game, from the app's workspace settings.</summary>
-    internal sealed class Workspace
-    {
-        private Workspace(string game, List<string> modules)
-        {
-            Game = game;
-            Modules = modules;
-        }
-
-        public string Game { get; }
-
-        /// <summary>The module folders: TOR_Core first.</summary>
-        public List<string> Modules { get; }
-
-        public static Workspace? Find()
-        {
-            WorkspaceConfig config;
-            try { config = new WorkspaceService().LoadConfig(); }
-            catch { return null; }
-            if (string.IsNullOrEmpty(config.TorCorePath) || !Directory.Exists(config.TorCorePath))
-                return null;
-            var game = config.BannerlordPath ?? Path.GetFullPath(Path.Combine(config.TorCorePath, "..", ".."));
-            if (!Directory.Exists(Path.Combine(game, "XmlSchemas")))
-                return null;
-            var modules = new[] { config.TorCorePath, config.TorArmoryPath, config.TorEnvironmentPath }
-                .Where(m => !string.IsNullOrEmpty(m) && Directory.Exists(m)).Select(m => m!).ToList();
-            return new Workspace(game, modules);
-        }
-
-        /// <summary>The XSD for a mod XML file name, or null and why not.</summary>
-        public string? FindXsd(string fileName, out string reason)
-        {
-            var baseName = Path.GetFileNameWithoutExtension(fileName);
-            var tor = Path.Combine(Modules[0], "ModuleData", "XmlSchemas", baseName + ".xsd");
-            if (File.Exists(tor))
-            {
-                reason = "";
-                return tor;
-            }
-
-            foreach (var module in Modules)
-            {
-                var moduleData = Path.Combine(module, "ModuleData");
-                if (!Directory.Exists(moduleData))
-                    continue;
-                var xml = Directory.EnumerateFiles(moduleData, fileName, SearchOption.AllDirectories)
-                    .FirstOrDefault(f => !f.Contains(Path.DirectorySeparatorChar + "XmlSchemas" + Path.DirectorySeparatorChar));
-                if (xml == null)
-                    continue;
-
-                // The XmlName path is the file name without .xml, or the first folder below ModuleData.
-                var relative = Path.GetRelativePath(moduleData, xml).Replace('\\', '/');
-                var folder = relative.Contains('/') ? relative[..relative.IndexOf('/')] : null;
-                var subModule = Path.Combine(module, "SubModule.xml");
-                var id = File.Exists(subModule)
-                    ? XDocument.Load(subModule).Descendants("XmlName")
-                        .Where(n => string.Equals((string?)n.Attribute("path"), folder ?? baseName, StringComparison.OrdinalIgnoreCase))
-                        .Select(n => (string?)n.Attribute("id")).FirstOrDefault()
-                    : null;
-                if (id == null)
-                {
-                    reason = Path.GetFileName(module) + "/ModuleData/" + relative + " is not registered in SubModule.xml (XmlName path " + (folder ?? baseName) + ")";
-                    return null;
-                }
-                var game = Path.Combine(Game, "XmlSchemas", id + ".xsd");
-                if (File.Exists(game))
-                {
-                    reason = "";
-                    return game;
-                }
-                reason = "registered as XmlName id " + id + ", but the game has no XmlSchemas/" + id + ".xsd";
-                return null;
-            }
-
-            reason = "no module has an XML file named " + fileName;
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// The attributes and child elements of each element of an XSD, found by element name.
-    /// An element name defined in more than one place gets the members of all of them.
-    /// </summary>
-    internal sealed class XsdIndex
-    {
-        private static readonly XNamespace Xs = "http://www.w3.org/2001/XMLSchema";
-        private readonly ILookup<string, XElement> _elements;
-        private readonly Dictionary<string, XElement> _types;
-        private readonly Dictionary<string, XElement> _groups;
-
-        public XsdIndex(XDocument xsd)
-        {
-            _elements = xsd.Descendants(Xs + "element").Where(e => e.Attribute("name") != null)
-                .ToLookup(e => (string)e.Attribute("name")!);
-            _types = xsd.Root!.Elements(Xs + "complexType").Where(t => t.Attribute("name") != null)
-                .ToDictionary(t => (string)t.Attribute("name")!);
-            _groups = xsd.Root!.Elements().Where(g => g.Name == Xs + "attributeGroup" || g.Name == Xs + "group")
-                .Where(g => g.Attribute("name") != null).ToDictionary(g => g.Name.LocalName + ":" + (string)g.Attribute("name")!);
-        }
-
-        public bool Has(string element) => _elements.Contains(element);
-
-        public string? CheckMember(string element, string name)
-        {
-            var (attributes, children) = Members(element);
-            return attributes.Contains(name) || children.Contains(name)
-                ? null
-                : "the XSD's " + element + " has no attribute or child element " + name;
-        }
-
-        /// <summary>A nestedPath such as Equipments/EquipmentSet[1]/@id: each step must be in the XSD. A [filter] on a step is ignored.</summary>
-        public string? CheckPath(string element, string path)
-        {
-            var current = element;
-            foreach (var raw in path.Split('/'))
-            {
-                var step = Regex.Replace(raw, @"\[[^\]]*\]$", ""); // Argument[1], Trait[@id='Honor']
-                var (attributes, children) = Members(current);
-                if (step.StartsWith('@'))
-                    return attributes.Contains(step[1..]) ? null : "nestedPath " + path + ": the XSD's " + current + " has no attribute " + step[1..];
-                if (!children.Contains(step))
-                    return "nestedPath " + path + ": the XSD's " + current + " has no child element " + step;
-                current = step;
-            }
-            return null;
-        }
-
-        private (HashSet<string> Attributes, HashSet<string> Children) Members(string element)
-        {
-            var attributes = new HashSet<string>();
-            var children = new HashSet<string>();
-            foreach (var definition in _elements[element])
-            {
-                var type = definition.Element(Xs + "complexType");
-                if (type == null && definition.Attribute("type") is { } typeName)
-                    _types.TryGetValue(LocalName(typeName.Value), out type);
-                if (type != null)
-                    Visit(type, attributes, children, new HashSet<XElement>());
-            }
-            return (attributes, children);
-        }
-
-        // Collects the attributes and child elements of a type, without going into the child elements.
-        private void Visit(XElement node, HashSet<string> attributes, HashSet<string> children, HashSet<XElement> seen)
-        {
-            if (!seen.Add(node))
-                return;
-            foreach (var child in node.Elements())
-            {
-                var local = child.Name.LocalName;
-                var name = (string?)child.Attribute("name") ?? LocalNameOrNull((string?)child.Attribute("ref"));
-                if (local == "element")
-                {
-                    if (name != null)
-                        children.Add(name);
-                }
-                else if (local == "attribute")
-                {
-                    if (name != null)
-                        attributes.Add(name);
-                }
-                else if (local is "attributeGroup" or "group" && child.Attribute("ref") is { } groupRef)
-                {
-                    if (_groups.TryGetValue(local + ":" + LocalName(groupRef.Value), out var group))
-                        Visit(group, attributes, children, seen);
-                }
-                else
-                {
-                    if (local is "extension" or "restriction" && child.Attribute("base") is { } baseType
-                        && _types.TryGetValue(LocalName(baseType.Value), out var baseDefinition))
-                        Visit(baseDefinition, attributes, children, seen);
-                    Visit(child, attributes, children, seen);
-                }
-            }
-        }
-
-        private static string LocalName(string qualified) => qualified.Contains(':') ? qualified[(qualified.IndexOf(':') + 1)..] : qualified;
-
-        private static string? LocalNameOrNull(string? qualified) => qualified == null ? null : LocalName(qualified);
-    }
 }
 
 /// <summary>A test that needs the mod repos and the game; skipped when the workspace does not find them.</summary>
@@ -324,7 +189,7 @@ public sealed class WorkspaceFactAttribute : FactAttribute
 {
     public WorkspaceFactAttribute()
     {
-        if (XsdDriftTests.Workspace.Find() == null)
+        if (!XsdContracts.FromSavedWorkspace().IsAvailable)
             Skip = "Needs the TOR modules and the game: set them up in the app, or run it from Modules/TOR_Tools.";
     }
 }

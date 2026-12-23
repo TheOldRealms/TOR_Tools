@@ -92,6 +92,8 @@
         { "value": "Self", "displayName": "Self", "description": "Only affects the caster" },
         { "value": "Friendly", "displayName": "Friendly", "description": "Affects friendly units" },
         { "value": "Enemy", "displayName": "Enemy", "description": "Affects enemy units" },
+        { "value": "FriendlyHero", "displayName": "Friendly Hero", "description": "Affects friendly heroes" },
+        { "value": "EnemyHero", "displayName": "Enemy Hero", "description": "Affects enemy heroes" },
         { "value": "All", "displayName": "All", "description": "Affects all units" }
       ]
     },

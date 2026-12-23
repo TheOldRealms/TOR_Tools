@@ -24,7 +24,6 @@
       "displayName": "ID",
       "description": "Combined ID: vanilla hash + conversation ID + race (e.g., 'GAsVO8cZ.arena_master_tournament_meet_orc').",
       "type": "string",
-      "required": true,
       "order": 1,
       "width": 280
     },
@@ -67,7 +66,6 @@
       "displayName": "Override Text",
       "description": "Override text with localization key prefix (e.g., '{=str_tor_arena_orc}Lookin' ta bash...').",
       "type": "string",
-      "required": true,
       "order": 6,
       "width": 500,
       "multiline": true
