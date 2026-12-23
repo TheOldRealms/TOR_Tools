@@ -45,6 +45,13 @@ public class ValidationCoordinator
                 {
                     values[col] = row[col] ?? "";
                 }
+                // Hidden fields (e.g. banner colours, edited in the banner dialog) are not columns,
+                // but the row holds them; without them a required hidden field reads as empty.
+                foreach (var (name, field) in context.Schema?.Fields ?? [])
+                {
+                    if (field.Hidden == true)
+                        values[name] = row[name] ?? "";
+                }
                 rowData.Add((i, row["id"] ?? "", values));
             }
         });
