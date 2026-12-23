@@ -10,6 +10,12 @@ public class FilePathResolver
     private static string? _cachedDataDirectory;
     private static string? _cachedModuleDirectory;
 
+    private readonly string? _torCorePath;
+
+    /// <param name="torCorePath">The workspace TOR_Core folder. Used when the file being edited is not
+    /// inside a Modules folder next to TOR_Core (e.g. TOR_Armory kept outside the game folder).</param>
+    public FilePathResolver(string? torCorePath = null) => _torCorePath = torCorePath;
+
     /// <summary>
     /// Clears all cached paths. Call this when reloading to ensure fresh path resolution.
     /// </summary>
@@ -133,7 +139,8 @@ public class FilePathResolver
     /// 1. TORTools/data (tool-specific data files - highest priority)
     /// 2. Same directory as baseDir
     /// 3. tor_custom_xmls subdirectory
-    /// 4. Navigate up to find Modules directory, then check TOR_Core/ModuleData
+    /// 4. TOR_Core next to this module in the Modules folder
+    /// 5. The workspace TOR_Core folder
     /// </summary>
     public string? FindSourceFile(string baseDir, string fileName)
     {
@@ -164,40 +171,49 @@ public class FilePathResolver
             return path;
         }
 
-        // Navigate up to find Modules directory
-        // Structure: Modules/TOR_Armory/ModuleData/tor_armors.xml
-        // We need: Modules/TOR_Core/ModuleData/tor_custom_xmls/tor_extendeditemproperties.xml
+        // TOR_Core next to this module: Modules/TOR_Armory/ModuleData -> Modules/TOR_Core
         var current = baseDir;
         for (int i = 0; i < 5; i++) // Safety limit
         {
             var parent = Path.GetDirectoryName(current);
             if (string.IsNullOrEmpty(parent)) break;
-
-            var parentName = Path.GetFileName(parent);
-            if (parentName?.Equals("Modules", StringComparison.OrdinalIgnoreCase) == true)
+            if (Path.GetFileName(parent).Equals("Modules", StringComparison.OrdinalIgnoreCase))
             {
-                // Check TOR_Core/ModuleData/tor_custom_xmls
-                var torCorePath = Path.Combine(parent, "TOR_Core", "ModuleData", "tor_custom_xmls", fileName);
-                Console.Error.WriteLine($"[FindSourceFile] Checking TOR_Core path: {torCorePath}");
-                if (File.Exists(torCorePath))
-                {
-                    Console.Error.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
-                    return torCorePath;
-                }
-
-                // Also check TOR_Core/ModuleData directly
-                torCorePath = Path.Combine(parent, "TOR_Core", "ModuleData", fileName);
-                if (File.Exists(torCorePath))
-                {
-                    Console.Error.WriteLine($"[FindSourceFile] Found at: {torCorePath}");
-                    return torCorePath;
-                }
+                path = FindInTorCore(Path.Combine(parent, "TOR_Core"), fileName);
+                if (path != null) return path;
                 break;
             }
             current = parent;
         }
 
+        // Otherwise the workspace TOR_Core folder
+        if (!string.IsNullOrEmpty(_torCorePath))
+        {
+            path = FindInTorCore(_torCorePath, fileName);
+            if (path != null) return path;
+        }
+
         Console.Error.WriteLine($"[FindSourceFile] Not found: {fileName}");
+        return null;
+    }
+
+    /// <summary>
+    /// TOR_Core/ModuleData/tor_custom_xmls/&lt;file&gt;, then TOR_Core/ModuleData/&lt;file&gt;.
+    /// </summary>
+    private static string? FindInTorCore(string torCore, string fileName)
+    {
+        foreach (var path in new[]
+        {
+            Path.Combine(torCore, "ModuleData", "tor_custom_xmls", fileName),
+            Path.Combine(torCore, "ModuleData", fileName),
+        })
+        {
+            if (File.Exists(path))
+            {
+                Console.Error.WriteLine($"[FindSourceFile] Found at: {path}");
+                return path;
+            }
+        }
         return null;
     }
 

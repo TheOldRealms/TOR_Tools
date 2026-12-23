@@ -6,6 +6,7 @@
   <Race id="marauder" displayName="Marauder" description="Chaos Marauders - Norscan and tribal warriors of Chaos." />
   <Race id="chaos_ud_cultist" displayName="Chaos Undivided Cultist" description="Cultists devoted to Chaos Undivided." />
   <Race id="vampire" displayName="Vampire" description="Undead vampires - lords of the night." />
+  <Race id="necrarch" displayName="Necrarch" description="Necrarch vampire bloodline." />
 
   <!-- Elven Races -->
   <Race id="elf" displayName="Elf" description="Elven race - Wood Elves, High Elves." />
@@ -29,6 +30,7 @@
   <Race id="ushabti" displayName="Ushabti" description="Ancient statues of Nehekhara." />
   <!-- Beastmen Races -->
   <Race id="ungor" displayName="Ungor" description="Lesser beastmen, often used as skirmishers." />
+  <Race id="gor" displayName="Gor" description="True beastmen, the warriors of the herd." />
   <Race id="gor2" displayName="Gor2" description="True beastmen, the warriors of the herd." />
   <Race id="minotaur" displayName="Minotaur" description="Massive bull-headed beastmen." />
   
