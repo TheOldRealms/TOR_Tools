@@ -3530,8 +3530,6 @@ public partial class FileTabView : UserControl
         var currentBannerKey = rowVm[bannerAttributeName] ?? "";
         var currentColor = rowVm["color"];
         var currentColor2 = rowVm["color2"];
-        var currentAltColor = rowVm["alternative_color"];
-        var currentAltColor2 = rowVm["alternative_color2"];
 
         // Also check for kingdom-style color fields
         var currentPrimaryBannerColor = rowVm["primary_banner_color"];
@@ -3742,18 +3740,6 @@ public partial class FileTabView : UserControl
             var color2Row = CreateColorRow("Color 2:", currentColor2, "color2", (_) => { });
             mainStack.Children.Add(color2Row);
             if (color2Row.Tag is ValueTuple<string, TextBox> c2t) colorRows.Add(c2t);
-        }
-
-        // Alternative colors
-        if (currentAltColor != null || currentAltColor2 != null || hasStandardColors)
-        {
-            var altColorRow = CreateColorRow("Alt Color:", currentAltColor, "alternative_color", (_) => { });
-            mainStack.Children.Add(altColorRow);
-            if (altColorRow.Tag is ValueTuple<string, TextBox> act) colorRows.Add(act);
-
-            var altColor2Row = CreateColorRow("Alt Color 2:", currentAltColor2, "alternative_color2", (_) => { });
-            mainStack.Children.Add(altColor2Row);
-            if (altColor2Row.Tag is ValueTuple<string, TextBox> ac2t) colorRows.Add(ac2t);
         }
 
         // Buttons

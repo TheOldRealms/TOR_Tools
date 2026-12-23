@@ -1044,6 +1044,18 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
+    /// Replaces the load error of a file that TOR_Core lists as having no XSD:
+    /// why its format cannot be guaranteed, and whether it is well-formed XML.
+    /// </summary>
+    public void ShowNoXsdWarning(NoXsdEntry entry)
+    {
+        var parseError = NoXsdList.CheckWellFormed(FilePath);
+        HasError = true;
+        ErrorMessage = entry.Warning + Environment.NewLine + Environment.NewLine +
+            (parseError == null ? "Well-formed XML: yes." : "Not well-formed XML: " + parseError);
+    }
+
+    /// <summary>
     /// Subscribes all rows to the CellValueChanged event for undo/redo tracking.
     /// </summary>
     private void SubscribeRowEvents()
