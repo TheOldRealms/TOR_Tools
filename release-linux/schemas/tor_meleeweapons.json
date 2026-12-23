@@ -53,6 +53,7 @@
       }
     },
     "RaceLock": {
+      "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this weapon (from extended properties).",
       "type": "crossReference",
@@ -92,6 +93,7 @@
       "width": 80
     },
     "DamageProportions": {
+      "notInXml": true,
       "displayName": "Damage",
       "description": "Damage type proportions dealt by this weapon.",
       "type": "tupleList",
@@ -110,6 +112,7 @@
       }
     },
     "ItemTraits": {
+      "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Click to navigate to trait definition.",
       "type": "crossReference",

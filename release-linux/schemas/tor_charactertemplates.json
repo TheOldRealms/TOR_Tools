@@ -184,6 +184,7 @@
       "pairedCivilianVariant": true
     },
     "ext_Attributes": {
+      "notInXml": true,
       "displayName": "Attributes",
       "description": "Character attributes. Click to edit or navigate to attribute definition.",
       "type": "crossReference",
@@ -199,6 +200,7 @@
       }
     },
     "ext_Abilities": {
+      "notInXml": true,
       "displayName": "Abilities",
       "description": "Character abilities. Click to navigate to ability definition.",
       "type": "crossReference",
@@ -214,6 +216,7 @@
       }
     },
     "ext_AdditionalHealth": {
+      "notInXml": true,
       "displayName": "Add. HP",
       "description": "Flat bonus hit points added to base health (from tor_extendedunitproperties.xml).",
       "type": "crossReference",

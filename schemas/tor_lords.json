@@ -59,6 +59,7 @@
       "multiline": true
     },
     "is_custom_battle_lord": {
+      "notInXml": true,
       "displayName": "Custom Battle",
       "description": "If true, this lord appears in custom battles only. If false, it's a campaign lord.",
       "type": "enum",
@@ -318,6 +319,7 @@
       "nestedPath": "Traits/Trait[@id='Generosity']/@value"
     },
     "ext_Attributes": {
+      "notInXml": true,
       "displayName": "Attributes",
       "description": "Unit attributes from tor_extendedunitproperties.xml.",
       "type": "crossReference",
@@ -333,6 +335,7 @@
       }
     },
     "ext_Abilities": {
+      "notInXml": true,
       "displayName": "Abilities",
       "description": "Unit abilities from tor_extendedunitproperties.xml.",
       "type": "crossReference",
@@ -348,6 +351,7 @@
       }
     },
     "ext_AdditionalHealth": {
+      "notInXml": true,
       "displayName": "Add. HP",
       "description": "Flat bonus hit points added to base health (from tor_extendedunitproperties.xml).",
       "type": "crossReference",

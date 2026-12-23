@@ -112,14 +112,14 @@ public class RdcSyntheticTests
             Compress = false,
         };
         for (var i = 0; i < RdcEntry.HashSlots; i++)
-            entry.Hashes[i] = 0xAA00_0000_0000_0000ul | (ulong)i;
+            entry.Hashes[i] = 0xAA00_0000_0000_0000ul | (uint)i;
 
         var file = new RdcFile();
         file.Entries.Add(entry);
 
         var round = RoundTrip(file);
         for (var i = 0; i < RdcEntry.HashSlots; i++)
-            round.Entries[0].Hashes[i].Should().Be(0xAA00_0000_0000_0000ul | (ulong)i);
+            round.Entries[0].Hashes[i].Should().Be(0xAA00_0000_0000_0000ul | (uint)i);
     }
 
     [Fact]

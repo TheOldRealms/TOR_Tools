@@ -50,6 +50,7 @@
       }
     },
     "RaceLock": {
+      "notInXml": true,
       "displayName": "Race Lock",
       "description": "Race restriction for this item (from extended properties).",
       "type": "crossReference",
@@ -269,6 +270,7 @@
       "group": "Weapon"
     },
     "ItemTraits": {
+      "notInXml": true,
       "displayName": "Item Traits",
       "description": "Traits assigned to this item (from extended properties). Ctrl+Click to navigate.",
       "type": "crossReference",

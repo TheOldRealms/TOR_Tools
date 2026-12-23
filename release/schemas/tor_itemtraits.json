@@ -235,7 +235,7 @@
       "order": 71,
       "width": 100,
       "nested": true,
-      "nestedPath": "OnWeaponHitScript/Argument[1]"
+      "nestedPath": "OnWeaponHitScript/WeaponScriptArguments/WeaponScriptArgument[1]"
     },
     "OnWeaponHitScript_Argument2": {
       "displayName": "Hit Arg 2",
@@ -244,7 +244,7 @@
       "order": 72,
       "width": 100,
       "nested": true,
-      "nestedPath": "OnWeaponHitScript/Argument[2]"
+      "nestedPath": "OnWeaponHitScript/WeaponScriptArguments/WeaponScriptArgument[2]"
     },
     "OnInventoryUseScript_ScriptName": {
       "displayName": "Use Script",
@@ -262,7 +262,7 @@
       "order": 74,
       "width": 100,
       "nested": true,
-      "nestedPath": "OnInventoryUseScript/Argument[1]"
+      "nestedPath": "OnInventoryUseScript/InventoryScriptArguments/InventoryScriptArgument[1]"
     },
     "OnInventoryUseScript_Argument2": {
       "displayName": "Use Arg 2",
@@ -271,7 +271,7 @@
       "order": 75,
       "width": 100,
       "nested": true,
-      "nestedPath": "OnInventoryUseScript/Argument[2]"
+      "nestedPath": "OnInventoryUseScript/InventoryScriptArguments/InventoryScriptArgument[2]"
     },
     "IngredientItem": {
       "displayName": "Ingredient",

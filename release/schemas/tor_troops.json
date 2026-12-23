@@ -257,6 +257,7 @@
       ]
     },
     "ext_Attributes": {
+      "notInXml": true,
       "displayName": "Attributes",
       "description": "Unit attributes. Click to edit or navigate to attribute definition.",
       "type": "crossReference",
@@ -272,6 +273,7 @@
       }
     },
     "ext_Abilities": {
+      "notInXml": true,
       "displayName": "Abilities",
       "description": "Unit abilities. Click to navigate to ability definition.",
       "type": "crossReference",
@@ -287,6 +289,7 @@
       }
     },
     "ext_DamageProportions": {
+      "notInXml": true,
       "displayName": "Damage",
       "description": "Damage type proportions dealt by this unit.",
       "type": "tupleList",
@@ -305,6 +308,7 @@
       }
     },
     "ext_Resistances": {
+      "notInXml": true,
       "displayName": "Resistances",
       "description": "Damage type resistances.",
       "type": "tupleList",
@@ -323,6 +327,7 @@
       }
     },
     "ext_Amplifiers": {
+      "notInXml": true,
       "displayName": "Amplifiers",
       "description": "Damage amplification bonuses.",
       "type": "tupleList",
@@ -341,6 +346,7 @@
       }
     },
     "ext_ResourceType": {
+      "notInXml": true,
       "displayName": "Resource",
       "description": "Special resource type (Prestige, OathGold, etc.).",
       "type": "crossReference",
@@ -365,6 +371,7 @@
       }
     },
     "ext_UpgradeCost": {
+      "notInXml": true,
       "displayName": "Upgrade",
       "description": "Resource cost to upgrade.",
       "type": "crossReference",
@@ -379,6 +386,7 @@
       }
     },
     "ext_UpkeepCost": {
+      "notInXml": true,
       "displayName": "Upkeep",
       "description": "Daily resource upkeep cost.",
       "type": "crossReference",
@@ -393,6 +401,7 @@
       }
     },
     "ext_AdditionalHealth": {
+      "notInXml": true,
       "displayName": "Add. HP",
       "description": "Flat bonus hit points added to base health (from tor_extendedunitproperties.xml).",
       "type": "crossReference",
