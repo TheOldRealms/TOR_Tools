@@ -319,12 +319,21 @@ public partial class FileTabView : UserControl
         _columnsGenerated = true;
     }
 
+    /// <summary>Row height when the file has a banner column: the 48px thumbnail plus its key text.
+    /// Fixed, so rows keep their height when the banner column scrolls out of view.</summary>
+    private const double BannerRowHeight = 72;
+
     private void GenerateColumns(FileTabViewModel vm, DataGrid grid)
     {
         Console.WriteLine($"[FileTabView] GenerateColumns called with {vm.ColumnNames.Count} columns, {vm.Rows.Count} rows");
         Console.WriteLine($"[FileTabView] Schema loaded: {vm.Schema != null}");
 
         grid.Columns.Clear();
+
+        // Banner cells are taller than text cells; without a fixed height the rows shrink
+        // when the banner column scrolls out of view.
+        grid.RowHeight = vm.ColumnNames.Any(a => vm.GetFieldDefinition(a) is { Hidden: false, Editor: FieldEditors.Banner })
+            ? BannerRowHeight : double.NaN;
 
         // Add row number column with paste button
         var rowNumColumn = new DataGridTemplateColumn

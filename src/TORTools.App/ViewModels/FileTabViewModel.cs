@@ -11,6 +11,7 @@ using TORTools.Core.Models;
 using TORTools.Core.Schema;
 using TORTools.Core.Services;
 using TORTools.Core.Validation;
+using TORTools.Core.Workspace;
 
 namespace TORTools.App.ViewModels;
 
@@ -463,7 +464,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         new UndoRedoService(),
         new CrossReferenceService(),
         new TupleListService(),
-        new FilePathResolver())
+        new FilePathResolver(new WorkspaceService().LoadConfig().TorCorePath))
     {
     }
 
