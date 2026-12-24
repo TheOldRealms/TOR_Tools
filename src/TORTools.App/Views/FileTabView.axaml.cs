@@ -3237,7 +3237,20 @@ public partial class FileTabView : UserControl
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            imageContainer.Child = bannerImage;
+            // Shown when there is a banner key but no picture for it: only keys ending in
+            // ":image_name" have a ready-made PNG. The key itself is still there.
+            var noPicture = new TextBlock
+            {
+                Text = "No\npicture",
+                FontSize = 9,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(Color.FromRgb(220, 220, 220)),
+                IsVisible = false
+            };
+
+            imageContainer.Child = new Panel { Children = { bannerImage, noPicture } };
 
             // Full banner_key text below the image
             var bannerText = new TextBlock
@@ -3336,6 +3349,7 @@ public partial class FileTabView : UserControl
                 {
                     bannerImage.IsVisible = false;
                 }
+                noPicture.IsVisible = !bannerImage.IsVisible;
 
                 CellStyleHelper.UpdateCellState(border, rowVm, attributeName, vm);
             }

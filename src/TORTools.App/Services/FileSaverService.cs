@@ -234,7 +234,11 @@ public class FileSaverService
                 var locIdField = context.Schema?.Fields.Values
                     .FirstOrDefault(f => f.Editor == "localizationId" &&
                         (f.SourceAttribute ?? "name").Equals(columnName, StringComparison.OrdinalIgnoreCase));
-                var needsLocalization = locIdField != null;
+                // Or it names its own key pattern (e.g. str_encyclopedia_ for hero text).
+                // Empty text gets no key, so no entry is made just to hold one.
+                var keyPrefix = fieldDef?.LocalizationKeyPrefix;
+                var needsLocalization = locIdField != null
+                    || (!string.IsNullOrEmpty(keyPrefix) && !string.IsNullOrEmpty(currentValue));
                 var entryId = xmlEntry.Id ?? "";
 
                 // Check if user provided a localization key pattern in their input
@@ -257,10 +261,19 @@ public class FileSaverService
                         // Existing key - preserve it, just update display text
                         valueToSave = LocalizationHelper.Wrap(attr.LocalizationKey, currentValue ?? "");
                     }
+                    else if ((rowVm.IsNew || rowVm.ModifiedFields.Contains(columnName))
+                             && !LocalizationHelper.HasBrokenKey(currentValue))
+                    {
+                        // No key yet: add one, but only to text added or edited now. Missing keys
+                        // in rows nobody touched are a data fix, not something every save does.
+                        // A key written without its "=" is left alone; validation flags it.
+                        valueToSave = locIdField != null
+                            ? LocalizationHelper.EnsureKey(currentValue, entryId, locIdField.AbilityPattern)
+                            : LocalizationHelper.Wrap(keyPrefix + entryId, currentValue ?? "");
+                    }
                     else
                     {
-                        // No existing key - auto-generate one
-                        valueToSave = LocalizationHelper.EnsureKey(currentValue, entryId, locIdField!.AbilityPattern);
+                        valueToSave = currentValue;
                     }
                 }
                 else
@@ -428,6 +441,7 @@ public class FileSaverService
 
         XDocument mergedDoc;
         XElement mergedRoot;
+        XmlDocumentWrapper? loadedWrapper = null; // keeps the file's own layout on save
 
         if (mergedFilePath == null)
         {
@@ -442,7 +456,8 @@ public class FileSaverService
             Console.WriteLine($"[SaveMergedData] Updating merged data file: {mergedFilePath}");
             try
             {
-                mergedDoc = XDocument.Load(mergedFilePath);
+                loadedWrapper = _xmlService.Load(mergedFilePath);
+                mergedDoc = loadedWrapper.Document;
                 mergedRoot = mergedDoc.Root ?? new XElement(rootElementName);
             }
             catch
@@ -551,8 +566,10 @@ public class FileSaverService
         {
             // Save the merged data file with its own compact format setting (default: true)
             var compactFormat = mergedConfig.CompactFormat;
-            var mergedDocWrapper = new XmlDocumentWrapper(mergedDoc, mergedFilePath,
-                context.Document!.HasBom, context.Document.Encoding, context.Document.IndentString);
+            var mergedDocWrapper = loadedWrapper?.Document.Root == mergedRoot
+                ? loadedWrapper
+                : new XmlDocumentWrapper(mergedDoc, mergedFilePath,
+                    context.Document!.HasBom, context.Document.Encoding, context.Document.IndentString);
             _xmlService.Save(mergedDocWrapper, mergedFilePath, compactFormat);
         }
         catch (Exception ex)

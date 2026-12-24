@@ -398,6 +398,14 @@ public class FieldDefinition
     /// </summary>
     [JsonPropertyName("abilityPattern")]
     public bool AbilityPattern { get; set; }
+
+    /// <summary>
+    /// For a text field with its own key pattern: when the text is saved without a
+    /// {=key}, one is added as this prefix + the entry id (e.g. "str_encyclopedia_"
+    /// gives {=str_encyclopedia_tor_lord_x}). An existing key is kept.
+    /// </summary>
+    [JsonPropertyName("localizationKeyPrefix")]
+    public string? LocalizationKeyPrefix { get; set; }
 }
 
 /// <summary>
