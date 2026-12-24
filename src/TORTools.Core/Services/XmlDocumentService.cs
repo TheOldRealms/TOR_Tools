@@ -33,14 +33,62 @@ public class XmlDocumentService : IXmlDocumentService
         var originalContent = encoding.GetString(hasBom ? bytes.Skip(3).ToArray() : bytes);
 
         // Load document preserving whitespace
-        var doc = XDocument.Load(filePath, LoadOptions.PreserveWhitespace);
+        var doc = XDocument.Load(filePath, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
 
         // Detect indentation string
         var indentString = DetectIndentation(doc);
 
         var wrapper = new XmlDocumentWrapper(doc, filePath, hasBom, encoding, indentString, originalEncodingString);
         wrapper.OriginalContent = originalContent;
+        SnapshotEntries(wrapper, originalContent);
         return wrapper;
+    }
+
+    /// <summary>
+    /// Records each root entry's original text (see XmlDocumentWrapper.EntrySnapshots).
+    /// Uses the line positions XLinq keeps with SetLineInfo; an entry whose position
+    /// can't be found is left out and is written by XLinq instead.
+    /// </summary>
+    private static void SnapshotEntries(XmlDocumentWrapper wrapper, string originalContent)
+    {
+        var root = wrapper.Document.Root;
+        if (root == null) return;
+
+        var text = originalContent.Replace("\r\n", "\n");
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < text.Length; i++)
+            if (text[i] == '\n') lineStarts.Add(i + 1);
+
+        var rootEnd = text.LastIndexOf($"</{root.Name.LocalName}>", StringComparison.Ordinal);
+        var snapshots = new Dictionary<XElement, EntrySnapshot>();
+        for (var node = root.FirstNode; node != null; node = node.NextNode)
+        {
+            if (node is not XElement element) continue;
+            var start = NodeOffset(element, lineStarts, text, 0);
+            var end = node.NextNode != null ? NodeOffset(node.NextNode, lineStarts, text, 0) : rootEnd;
+            if (start < 0 || end <= start) continue;
+            var raw = text[start..end];
+            if (!raw.StartsWith("<" + element.Name.LocalName, StringComparison.Ordinal)) continue;
+            snapshots[element] = new EntrySnapshot(
+                element.ToString(SaveOptions.DisableFormatting), raw, start, new XElement(element));
+        }
+        wrapper.EntrySnapshots = snapshots;
+        wrapper.LoadedLineStarts = lineStarts;
+    }
+
+    /// <summary>
+    /// Offset of a node's first character in <paramref name="text"/>, which starts at
+    /// <paramref name="textStart"/> in the loaded file. Elements and comments report the
+    /// position after their '&lt;' / '&lt;!--', so this steps back to the '&lt;'.
+    /// -1 when the node has no position (it was made in code) or it is outside the text.
+    /// </summary>
+    private static int NodeOffset(XNode node, List<int> lineStarts, string text, int textStart)
+    {
+        var info = (IXmlLineInfo)node;
+        if (!info.HasLineInfo() || info.LineNumber > lineStarts.Count) return -1;
+        var pos = lineStarts[info.LineNumber - 1] + info.LinePosition - 1 - textStart;
+        if (pos < 0 || pos > text.Length) return -1;
+        return node is XText ? pos : text.LastIndexOf('<', Math.Min(pos, text.Length - 1));
     }
 
     /// <summary>
@@ -58,6 +106,331 @@ public class XmlDocumentService : IXmlDocumentService
 
         try
         {
+            // Keep the file as it was: only edited entries change. Grouping rewrites
+            // the order on purpose, so it uses the full rewrite below.
+            var content = string.IsNullOrEmpty(groupByField)
+                ? BuildPreservingLayout(document, compactFormat, excludeFields)
+                : null;
+            content ??= BuildRewritten(document, compactFormat, groupByField, excludeFields);
+
+            // Write with proper encoding and BOM
+            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
+            {
+                if (document.HasBom)
+                {
+                    byte[] bom = { 0xEF, 0xBB, 0xBF };
+                    stream.Write(bom, 0, bom.Length);
+                }
+
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(content);
+            }
+
+            // Atomic replace
+            if (File.Exists(targetPath))
+            {
+                File.Delete(targetPath);
+            }
+            File.Move(tempPath, targetPath);
+
+            document.OriginalContent = content;
+            document.HasUnsavedChanges = false;
+        }
+        catch
+        {
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Writes the document keeping the original file's text: the prolog, the root tag
+    /// with its attributes, comments, blank lines and each entry's own layout. Entries
+    /// that were added, or whose child elements were rebuilt, are written in the
+    /// schema's format (compact or one attribute per line). Returns null when the
+    /// document did not come from a file (no OriginalContent), so the caller rewrites it.
+    /// </summary>
+    internal static string? BuildPreservingLayout(XmlDocumentWrapper document, bool compactFormat, HashSet<string>? excludeFields)
+    {
+        var original = document.OriginalContent;
+        var root = document.Document.Root;
+        if (string.IsNullOrEmpty(original) || root == null)
+            return null;
+
+        original = original.Replace("\r\n", "\n");
+        var rootName = root.Name.LocalName;
+
+        // Find the root's start and end tags in the original text.
+        var rootStart = FindRootStart(original, rootName);
+        var rootEnd = original.LastIndexOf($"</{rootName}>", StringComparison.Ordinal);
+        if (rootStart >= 0 && rootEnd < 0 && !root.Nodes().Any())
+            return document.OriginalContent; // self-closing root with no entries: nothing to change
+        if (rootStart < 0 || rootEnd < rootStart)
+            return null;
+        var startTagEnd = original.IndexOf('>', rootStart);
+        if (startTagEnd < 0 || startTagEnd > rootEnd)
+            return null;
+
+        var sb = new StringBuilder();
+        sb.Append(original, 0, startTagEnd + 1); // prolog + root start tag, as written
+
+        var skipLeadingNewline = false;
+        foreach (var node in root.Nodes())
+        {
+            if (node is XText text)
+            {
+                var value = text.ToString(SaveOptions.DisableFormatting);
+                if (skipLeadingNewline && value.StartsWith('\n'))
+                    value = value[1..];
+                sb.Append(value);
+                skipLeadingNewline = false;
+                continue;
+            }
+
+            if (node is not XElement element)
+            {
+                sb.Append(node.ToString(SaveOptions.DisableFormatting)); // comments, etc.
+                skipLeadingNewline = false;
+                continue;
+            }
+
+            // Values that live in another file are not written inline. The app may
+            // also have put them on the element while loading, so compare without them.
+            var written = element;
+            if (HasExcludedAttribute(element, excludeFields))
+            {
+                written = new XElement(element);
+                foreach (var attr in written.DescendantsAndSelf().Attributes()
+                             .Where(a => excludeFields!.Contains(a.Name.LocalName)).ToList())
+                    attr.Remove();
+            }
+            var writtenText = written.ToString(SaveOptions.DisableFormatting);
+
+            EntrySnapshot? snapshot = null;
+            document.EntrySnapshots?.TryGetValue(element, out snapshot);
+
+            if (snapshot != null && snapshot.Parsed == writtenText)
+            {
+                // Not edited: write it back exactly as it was in the file.
+                sb.Append(snapshot.Raw);
+            }
+            else if (snapshot != null && document.LoadedLineStarts != null
+                     && TryPatchAttributes(snapshot, element, written, document.LoadedLineStarts, out var patched))
+            {
+                // Only attribute values changed: the file's text with just those values changed.
+                sb.Append(patched);
+            }
+            else if (NeedsReformat(element) || element.PreviousNode is not XText || element.NextNode is not XText)
+            {
+                // Rebuilt in code, or added with no line breaks around it: write it in
+                // the schema's format, starting on a fresh line (the writers add the
+                // indent and a closing newline).
+                while (sb[^1] is ' ' or '\t')
+                    sb.Length--;
+                if (sb[^1] != '\n')
+                    sb.Append('\n');
+                if (compactFormat)
+                    WriteElementCompact(sb, element, document.IndentString, excludeFields);
+                else
+                    WriteElementWithMultiLineAttributes(sb, element, document.IndentString, excludeFields);
+                skipLeadingNewline = true;
+                continue;
+            }
+            else
+            {
+                // Edited: XLinq writes it, keeping its own line breaks and indentation.
+                sb.Append(writtenText);
+            }
+            skipLeadingNewline = false;
+        }
+
+        // The last entry was added with no line break after it: end tag on its own line.
+        if (sb[^1] != '\n' && root.LastNode is XElement)
+            sb.Append('\n');
+
+        sb.Append(original, rootEnd, original.Length - rootEnd); // end tag + anything after it
+
+        // XLinq writes line breaks as the platform newline; use the file's own.
+        var content = sb.ToString().Replace("\r\n", "\n");
+        return document.OriginalContent.Contains("\r\n") ? content.Replace("\n", "\r\n") : content;
+    }
+
+    /// <summary>
+    /// Position of the root start tag in the original text, skipping the
+    /// declaration, comments and other markup before it.
+    /// </summary>
+    private static int FindRootStart(string original, string rootName)
+    {
+        var i = 0;
+        while ((i = original.IndexOf('<', i)) >= 0)
+        {
+            if (string.CompareOrdinal(original, i, "<!--", 0, 4) == 0)
+            {
+                var end = original.IndexOf("-->", i, StringComparison.Ordinal);
+                if (end < 0) return -1;
+                i = end + 3;
+                continue;
+            }
+            if (i + 1 < original.Length && original[i + 1] is '?' or '!')
+            {
+                i++;
+                continue;
+            }
+            var after = i + 1 + rootName.Length;
+            return string.CompareOrdinal(original, i + 1, rootName, 0, rootName.Length) == 0
+                   && after < original.Length && (char.IsWhiteSpace(original[after]) || original[after] is '>' or '/')
+                ? i
+                : -1;
+        }
+        return -1;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex AttributePattern = new(
+        @"(\s+)([A-Za-z_][\w.\-]*)(\s*=\s*)(?:""([^""]*)""|'([^']*)')");
+
+    /// <summary>
+    /// Writes an edited entry as its original text with only the changed attributes
+    /// changed: a new value goes between the old quotes, a removed attribute is cut out
+    /// with the space or line break before it, and an added one goes after the last
+    /// attribute, on its own line if the others are. Returns false (the caller writes the
+    /// entry another way) when anything else changed: elements, text, or the order of
+    /// children; or when a position can't be found.
+    /// </summary>
+    /// <param name="current">The entry in the document (has the load-time positions).</param>
+    /// <param name="written">The entry as it should be saved (fields stored elsewhere removed).</param>
+    private static bool TryPatchAttributes(EntrySnapshot snapshot, XElement current, XElement written,
+        List<int> lineStarts, out string patched)
+    {
+        patched = "";
+        var originals = snapshot.Original.DescendantsAndSelf().ToList();
+        var currents = current.DescendantsAndSelf().ToList();
+        var writtens = written.DescendantsAndSelf().ToList();
+        if (originals.Count != currents.Count || originals.Count != writtens.Count)
+            return false;
+        if (WithoutAttributes(snapshot.Original) != WithoutAttributes(written))
+            return false;
+        if (originals.Concat(writtens).SelectMany(e => e.Attributes()).Any(a => a.Name.Namespace != XNamespace.None || a.IsNamespaceDeclaration))
+            return false;
+
+        var raw = snapshot.Raw;
+        var edits = new List<(int Pos, int Length, string Text)>();
+        for (var i = 0; i < originals.Count; i++)
+        {
+            var before = originals[i];
+            var after = writtens[i];
+            if (SameAttributes(before, after)) continue;
+
+            var start = NodeOffset(currents[i], lineStarts, raw, snapshot.RawStart);
+            if (start < 0 || string.CompareOrdinal(raw, start + 1, before.Name.LocalName, 0, before.Name.LocalName.Length) != 0)
+                return false;
+            var tagEnd = FindTagEnd(raw, start);
+            if (tagEnd < 0) return false;
+
+            var found = AttributePattern.Matches(raw[start..tagEnd])
+                .ToDictionary(m => m.Groups[2].Value, m => m);
+            if (found.Count != before.Attributes().Count()) return false;
+
+            foreach (var attr in before.Attributes())
+            {
+                if (!found.TryGetValue(attr.Name.LocalName, out var m)) return false;
+                if (after.Attribute(attr.Name) == null)
+                    edits.Add((start + m.Index, m.Length, "")); // removed
+            }
+
+            var last = found.Values.OrderBy(m => m.Index).LastOrDefault();
+            var insertAt = last != null ? start + last.Index + last.Length : start + 1 + before.Name.LocalName.Length;
+            var separator = last?.Groups[1].Value ?? " ";
+            foreach (var attr in after.Attributes())
+            {
+                var old = before.Attribute(attr.Name);
+                if (old == null)
+                {
+                    edits.Add((insertAt, 0, $"{separator}{attr.Name.LocalName}=\"{EscapeAttribute(attr.Value, '"')}\"")); // added
+                }
+                else if (old.Value != attr.Value)
+                {
+                    var m = found[attr.Name.LocalName];
+                    var value = m.Groups[4].Success ? m.Groups[4] : m.Groups[5];
+                    var quote = m.Groups[4].Success ? '"' : '\'';
+                    edits.Add((start + value.Index, value.Length, EscapeAttribute(attr.Value, quote)));
+                }
+            }
+        }
+
+        // Apply from the end so earlier positions stay valid; inserts at one spot keep their order.
+        var text = new StringBuilder(raw);
+        foreach (var (pos, length, value) in edits.Select((e, n) => (e, n))
+                     .OrderByDescending(x => x.e.Pos).ThenByDescending(x => x.n).Select(x => x.e))
+        {
+            text.Remove(pos, length);
+            text.Insert(pos, value);
+        }
+        patched = text.ToString();
+        return true;
+    }
+
+    private static string WithoutAttributes(XElement element)
+    {
+        var copy = new XElement(element);
+        foreach (var e in copy.DescendantsAndSelf())
+            e.RemoveAttributes();
+        return copy.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static bool SameAttributes(XElement a, XElement b) =>
+        a.Attributes().Select(x => (x.Name, x.Value)).SequenceEqual(b.Attributes().Select(x => (x.Name, x.Value)));
+
+    /// <summary>Index of the '>' that ends the start tag at <paramref name="start"/>, skipping quoted values.</summary>
+    private static int FindTagEnd(string text, int start)
+    {
+        char quote = '\0';
+        for (var i = start + 1; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quote != '\0') { if (c == quote) quote = '\0'; }
+            else if (c is '"' or '\'') quote = c;
+            else if (c == '>') return text[i - 1] == '/' ? i - 1 : i;
+        }
+        return -1;
+    }
+
+    private static string EscapeAttribute(string value, char quote) => value
+        .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+        .Replace(quote == '"' ? "\"" : "'", quote == '"' ? "&quot;" : "&apos;")
+        .Replace("\n", "&#xA;").Replace("\r", "&#xD;").Replace("\t", "&#x9;");
+
+    private static bool HasExcludedAttribute(XElement element, HashSet<string>? excludeFields) =>
+        excludeFields != null
+        && element.DescendantsAndSelf().Attributes().Any(a => excludeFields.Contains(a.Name.LocalName));
+
+    /// <summary>
+    /// True when an element (or one inside it) has child elements without the line
+    /// breaks around them that a file loaded with PreserveWhitespace keeps. That is
+    /// the sign of an element built or rebuilt in code, which has no layout to keep.
+    /// </summary>
+    private static bool NeedsReformat(XElement element)
+    {
+        foreach (var e in element.DescendantsAndSelf())
+        {
+            if (!e.HasElements) continue;
+            if (e.LastNode is not XText) return true;
+            foreach (var child in e.Elements())
+            {
+                if (child.PreviousNode is not XText) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Writes the whole document in the schema's format. Used for grouped files and
+    /// for documents built in code, which have no original text to keep.
+    /// </summary>
+    private static string BuildRewritten(XmlDocumentWrapper document, bool compactFormat, string? groupByField, HashSet<string>? excludeFields)
+    {
             var sb = new StringBuilder();
             var indent = document.IndentString;
 
@@ -112,39 +485,7 @@ public class XmlDocumentService : IXmlDocumentService
                 sb.Append($"</{root.Name.LocalName}>");
             }
 
-            var content = sb.ToString();
-
-            // Write with proper encoding and BOM
-            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
-            {
-                if (document.HasBom)
-                {
-                    byte[] bom = { 0xEF, 0xBB, 0xBF };
-                    stream.Write(bom, 0, bom.Length);
-                }
-
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(content);
-            }
-
-            // Atomic replace
-            if (File.Exists(targetPath))
-            {
-                File.Delete(targetPath);
-            }
-            File.Move(tempPath, targetPath);
-
-            document.OriginalContent = content;
-            document.HasUnsavedChanges = false;
-        }
-        catch
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-            throw;
-        }
+            return sb.ToString();
     }
 
     /// <summary>

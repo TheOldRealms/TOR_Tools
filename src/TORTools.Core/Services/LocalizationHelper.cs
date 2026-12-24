@@ -209,6 +209,17 @@ public static partial class LocalizationHelper
     }
 
     /// <summary>
+    /// True when the text starts with a key written without its "=", such as
+    /// "{str_x}Text" or "={str_x}Text". The game does not read these as keys.
+    /// Only "str_" names count, so text variables like "{PLAYER_NAME}" are not flagged.
+    /// </summary>
+    public static bool HasBrokenKey(string? value) =>
+        value != null && BrokenKeyPattern().IsMatch(value);
+
+    [GeneratedRegex(@"^=?\{str_[^}=]*\}", RegexOptions.IgnoreCase)]
+    private static partial Regex BrokenKeyPattern();
+
+    /// <summary>
     /// Validates a localization key format.
     /// </summary>
     /// <param name="value">The value to validate</param>

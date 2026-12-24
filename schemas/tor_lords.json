@@ -46,6 +46,14 @@
       "order": 2,
       "width": 220
     },
+    "localizationId": {
+      "displayName": "Loc ID",
+      "description": "Localization key for the name. Auto-generated from ID (str_<id>) when a name has none.",
+      "editor": "localizationId",
+      "sourceAttribute": "name",
+      "order": 2,
+      "width": 180
+    },
     "encyclopedia_text": {
       "displayName": "Description",
       "description": "Encyclopedia description from tor_heroes.xml.",
@@ -53,7 +61,8 @@
       "width": 300,
       "linkedField": true,
       "linkedSource": "text",
-      "multiline": true
+      "multiline": true,
+      "localizationKeyPrefix": "str_encyclopedia_"
     },
     "is_custom_battle_lord": {
       "notInXml": true,

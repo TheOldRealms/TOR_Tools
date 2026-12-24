@@ -88,6 +88,8 @@ public class ValidationService : IValidationService
     }
 
     /// <inheritdoc />
+    private static bool HasKeyPrefix(FieldDefinition fieldDef) => !string.IsNullOrEmpty(fieldDef.LocalizationKeyPrefix);
+
     public ValidationResult ValidateField(string? value, string fieldName, FieldDefinition fieldDef, int rowIndex, string? entryId = null)
     {
         var result = new ValidationResult();
@@ -103,6 +105,10 @@ public class ValidationService : IValidationService
         // Skip other validations if value is empty
         if (isEmpty)
             return result;
+
+        // A text key written without its "=" ({str_x} or ={str_x}): the game shows it as text.
+        if (HasKeyPrefix(fieldDef) && Services.LocalizationHelper.HasBrokenKey(value))
+            result.AddError(rowIndex, fieldName, "Broken text key: it must start with {= (e.g. {=str_id}Text)", entryId, value);
 
         // The type comes from the XSD contract. The JSON "type" says how to show the field,
         // so it is not used here (it was too noisy).

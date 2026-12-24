@@ -59,6 +59,19 @@ public class XmlDocumentWrapper
     /// </summary>
     public string OriginalContent { get; set; } = "";
 
+    /// <summary>
+    /// For each entry under the root, as loaded: the entry as XLinq writes it, and its
+    /// text exactly as it is in the file. On save, an entry that XLinq still writes the
+    /// same way is unchanged, so its original text is written back as it was.
+    /// </summary>
+    internal Dictionary<XElement, EntrySnapshot>? EntrySnapshots { get; set; }
+
+    /// <summary>
+    /// Start offset of each line of the file as loaded (with "\n" line breaks), to turn
+    /// the line positions XLinq keeps (SetLineInfo) into offsets in that text.
+    /// </summary>
+    internal List<int>? LoadedLineStarts { get; set; }
+
     public XmlDocumentWrapper(
         XDocument document,
         string filePath,
@@ -78,3 +91,10 @@ public class XmlDocumentWrapper
         EntryElementName = Document.Root?.Elements().FirstOrDefault()?.Name.LocalName ?? "Entry";
     }
 }
+
+/// <summary>
+/// One root entry as loaded. Parsed: the entry as XLinq writes it. Raw: its exact text
+/// in the file. RawStart: where Raw starts in the loaded text. Original: a copy of the
+/// entry, to see which attribute values were edited since.
+/// </summary>
+internal sealed record EntrySnapshot(string Parsed, string Raw, int RawStart, XElement Original);

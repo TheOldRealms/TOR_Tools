@@ -69,4 +69,16 @@ public class LocalizationHelperTests
 
         rewrapped.Should().Be(original);
     }
+
+    [Theory]
+    [InlineData("{str_tor_lord_1}Lord Chammon", true)]   // missing "="
+    [InlineData("={str_tor_lord_2}Vekhoth", true)]        // "=" outside the braces
+    [InlineData("{=str_tor_lord_3}Fine", false)]
+    [InlineData("{PLAYER_NAME} says hello", false)]       // a text variable, not a key
+    [InlineData("Plain text", false)]
+    [InlineData(null, false)]
+    public void HasBrokenKey_FindsKeysWrittenWithoutTheirEquals(string? value, bool expected)
+    {
+        LocalizationHelper.HasBrokenKey(value).Should().Be(expected);
+    }
 }
