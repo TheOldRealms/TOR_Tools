@@ -796,26 +796,30 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private void Save()
     {
-        ActiveTab?.Save();
+        var saved = ActiveTab?.Save() ?? true;
 
         // Refresh cross-references on all other tabs so they pick up newly added entries
         RefreshAllTabsCrossReferences();
 
-        StatusMessage = "Saved";
+        StatusMessage = saved ? "Saved" : "Not saved: see the validation list";
     }
 
     [RelayCommand]
     private void SaveAll()
     {
+        var notSaved = new List<string>();
         foreach (var tab in OpenTabs)
         {
-            tab.Save();
+            if (!tab.Save())
+                notSaved.Add(tab.Title);
         }
 
         // Refresh cross-references on all tabs
         RefreshAllTabsCrossReferences();
 
-        StatusMessage = "All files saved";
+        StatusMessage = notSaved.Count == 0
+            ? "All files saved"
+            : "Not saved: " + string.Join(", ", notSaved) + ". See the validation list in each";
     }
 
     /// <summary>

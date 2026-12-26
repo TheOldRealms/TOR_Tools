@@ -67,6 +67,13 @@ public class XmlDocumentWrapper
     internal Dictionary<XElement, EntrySnapshot>? EntrySnapshots { get; set; }
 
     /// <summary>
+    /// The same for the text between the entries (line breaks and indents): its value as
+    /// loaded, and its text in the file. They differ where the file has a bare "\r", which
+    /// the XML reader turns into "\n".
+    /// </summary>
+    internal Dictionary<XText, (string Parsed, string Raw)>? TextSnapshots { get; set; }
+
+    /// <summary>
     /// Start offset of each line of the file as loaded (with "\n" line breaks), to turn
     /// the line positions XLinq keeps (SetLineInfo) into offsets in that text.
     /// </summary>

@@ -159,8 +159,11 @@ public class StandaloneDocumentStore : IDocumentStore
             }
             Log($"  Cached {files.Count} XML files");
 
-            // The schemas get the XSD contracts of this workspace (types, required fields, allowed values).
-            _schemaService = new SchemaService(contracts: new XsdContracts(_workspaceConfig));
+            // The schemas get the XSD contracts of this workspace (types, required fields, allowed values),
+            // and saves are checked against them.
+            var contracts = new XsdContracts(_workspaceConfig);
+            _schemaService = new SchemaService(contracts: contracts);
+            _xmlService.Contracts = contracts;
 
             return new InitializeResult
             {

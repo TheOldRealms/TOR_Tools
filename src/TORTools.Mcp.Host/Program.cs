@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using TORTools.Core.Configuration;
 using TORTools.Core.DocumentStore;
@@ -59,6 +60,19 @@ builder.Services.AddMcpServer(mcp =>
     };
 })
 .WithStdioServerTransport()
+// A refused save (SafeFileWriter) is a tool error that says why, rather than the SDK's
+// generic "An error occurred", so the caller can fix the values and try again.
+.WithRequestFilters(filters => filters.AddCallToolFilter(next => async (context, cancellationToken) =>
+{
+    try
+    {
+        return await next(context, cancellationToken);
+    }
+    catch (SaveRefusedException ex)
+    {
+        return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = ex.Message }] };
+    }
+}))
 .WithTools<FileTools>()
 .WithTools<EntryTools>()
 .WithTools<QueryTools>()

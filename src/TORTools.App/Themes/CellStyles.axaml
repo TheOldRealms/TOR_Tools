@@ -40,67 +40,49 @@
     </Style>
 
     <!-- ============================================
-         Error: red border + tint + icon
+         Cell states: a thin outline and softer text in the state's colour (the legend
+         above the validation list shows the same colours).
+         Red: error. Orange: warning. Green: not saved. Blue: not committed.
          ============================================ -->
+
+    <!-- Error: red outline and text -->
     <Style Selector="Border.dataCell.error">
-        <Setter Property="BorderBrush" Value="#DC3232"/>
-        <Setter Property="BorderThickness" Value="2"/>
-        <Setter Property="Background" Value="#501E1E"/>
+        <Setter Property="BorderBrush" Value="#D05A5A"/>
+        <Setter Property="BorderThickness" Value="1"/>
     </Style>
+
     <Style Selector="Border.dataCell.error TextBlock.cellText">
-        <Setter Property="Foreground" Value="#FF7878"/>
-    </Style>
-    <Style Selector="Border.dataCell.error TextBlock.cellIcon">
-        <Setter Property="IsVisible" Value="True"/>
-        <Setter Property="Text" Value="⚠"/>
-        <Setter Property="Foreground" Value="#FF5050"/>
+        <Setter Property="Foreground" Value="#E89A9A"/>
     </Style>
 
-    <!-- ============================================
-         Warning: orange border + icon
-         ============================================ -->
+    <!-- Warning: orange outline and text -->
     <Style Selector="Border.dataCell.warning">
-        <Setter Property="BorderBrush" Value="#FFB400"/>
-        <Setter Property="BorderThickness" Value="1.5"/>
-    </Style>
-    <Style Selector="Border.dataCell.warning TextBlock.cellIcon">
-        <Setter Property="IsVisible" Value="True"/>
-        <Setter Property="Text" Value="⚠"/>
-        <Setter Property="Foreground" Value="#FFB400"/>
+        <Setter Property="BorderBrush" Value="#D08A4A"/>
+        <Setter Property="BorderThickness" Value="1"/>
     </Style>
 
-    <!-- ============================================
-         New entry (unsaved): green background
-         ============================================ -->
-    <Style Selector="Border.dataCell.new">
-        <Setter Property="Background" Value="#327832"/>
-    </Style>
-    <Style Selector="Border.dataCell.new TextBlock.cellText">
-        <Setter Property="Foreground" Value="#FFFFFF"/>
+    <Style Selector="Border.dataCell.warning TextBlock.cellText">
+        <Setter Property="Foreground" Value="#E8B07A"/>
     </Style>
 
-    <!-- ============================================
-         Modified field (unsaved): orange background
-         ============================================ -->
-    <Style Selector="Border.dataCell.modified">
-        <Setter Property="Background" Value="#FFA500"/>
-    </Style>
-    <Style Selector="Border.dataCell.modified TextBlock.cellText">
-        <Setter Property="Foreground" Value="#000000"/>
+    <!-- Not saved (a new entry, or an edited field): green outline and text -->
+    <Style Selector="Border.dataCell.new, Border.dataCell.modified">
+        <Setter Property="BorderBrush" Value="#4FB37A"/>
+        <Setter Property="BorderThickness" Value="1"/>
     </Style>
 
-    <!-- ============================================
-         Was new, now saved: green text
-         ============================================ -->
-    <Style Selector="Border.dataCell.wasNew TextBlock.cellText">
-        <Setter Property="Foreground" Value="#50C850"/>
+    <Style Selector="Border.dataCell.new TextBlock.cellText, Border.dataCell.modified TextBlock.cellText">
+        <Setter Property="Foreground" Value="#9FD9B4"/>
     </Style>
 
-    <!-- ============================================
-         Saved but not committed: orange text
-         ============================================ -->
-    <Style Selector="Border.dataCell.saved TextBlock.cellText">
-        <Setter Property="Foreground" Value="#FFA500"/>
+    <!-- Saved, not committed (a saved new entry, or a saved field): blue outline and text -->
+    <Style Selector="Border.dataCell.wasNew, Border.dataCell.saved">
+        <Setter Property="BorderBrush" Value="#6E9FE0"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+
+    <Style Selector="Border.dataCell.wasNew TextBlock.cellText, Border.dataCell.saved TextBlock.cellText">
+        <Setter Property="Foreground" Value="#9DBEF0"/>
     </Style>
 
     <!-- ============================================

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Xml.Linq;
 using ModelContextProtocol.Server;
+using TORTools.Core.Services;
 using TORTools.Core.Workspace;
 
 using static TORTools.Core.DocumentStore.StandaloneDocumentStore;
@@ -93,7 +94,7 @@ public class SettlementsTools(IWorkspaceService workspaceService)
 
         try
         {
-            doc.Save(path, SaveOptions.DisableFormatting);
+            SafeFileWriter.Write(path, stream => doc.Save(stream, SaveOptions.DisableFormatting));
         }
         catch (Exception ex)
         {

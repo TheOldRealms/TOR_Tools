@@ -154,4 +154,51 @@ public class SaveKeepsLayoutTests
         }
         finally { File.Delete(path); }
     }
+
+    // tor_weapon_descriptions.xml has line breaks that are a bare "\r". The XML reader counts
+    // them as line breaks, so the entry positions must count them too, or each entry after
+    // one is cut at the wrong place.
+    [Fact]
+    public void UnchangedFile_WithBareCarriageReturns_IsWrittenBackByteForByte()
+    {
+        const string original =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
+            "<Cultures>\r\n" +
+            "  <Culture id=\"empire\"\r" +
+            "           color=\"FF0000\" />\r\n" +
+            "\t\r" +
+            "  <Culture id=\"vampire\"\r\r\n" +
+            "           color=\"00FF00\" />\r\n" +
+            "</Cultures>\r\n";
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, original);
+            var svc = new XmlDocumentService();
+            svc.Save(svc.Load(path), path);
+            File.ReadAllText(path).Should().Be(original);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // tor_singleplayerbattlescenes.xml has entries commented out, so the comment's text starts with '<'.
+    [Fact]
+    public void UnchangedFile_WithACommentedOutEntry_IsWrittenBackByteForByte()
+    {
+        const string original =
+            "<Cultures>\n" +
+            "  <Culture id=\"empire\" />\n" +
+            "  <!--<Culture id=\"old\"/> unused -->\n" +
+            "  <Culture id=\"vampire\" />\n" +
+            "</Cultures>\n";
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, original);
+            var svc = new XmlDocumentService();
+            svc.Save(svc.Load(path), path);
+            File.ReadAllText(path).Should().Be(original);
+        }
+        finally { File.Delete(path); }
+    }
 }

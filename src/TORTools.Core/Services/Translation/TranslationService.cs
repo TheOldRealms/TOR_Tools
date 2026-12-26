@@ -453,7 +453,7 @@ public partial class TranslationService
             }
 
             // Save the repaired file
-            doc.Save(languageDataPath);
+            SafeFileWriter.Write(languageDataPath, stream => doc.Save(stream));
 
             // Update the config
             config.TranslationFiles = config.TranslationFiles
@@ -538,7 +538,7 @@ public partial class TranslationService
             }
 
             // Save the updated language_data.xml
-            doc.Save(languageDataPath);
+            SafeFileWriter.Write(languageDataPath, stream => doc.Save(stream));
 
             Console.Error.WriteLine($"[TranslationService] Added {addedCount} entries to language_data.xml, created {templatesCreated} template files");
             return true;
