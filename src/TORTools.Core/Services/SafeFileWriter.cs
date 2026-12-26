@@ -67,14 +67,66 @@ public static class SafeFileWriter
             if (problems.Count > 0)
                 throw new SaveRefusedException(targetPath, problems);
 
+            if (_batch != null)
+            {
+                _batch.Add(targetPath, tempPath); // moved by Commit, with the rest of the batch
+                return;
+            }
             File.Move(tempPath, targetPath, overwrite: true);
         }
         finally
         {
-            if (File.Exists(tempPath))
+            if (_batch?.Holds(tempPath) != true && File.Exists(tempPath))
             {
                 try { File.Delete(tempPath); } catch { }
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts a save of several files that goes through only as a whole (for example tor_lords.xml
+    /// with tor_heroes.xml). Until Commit, each Write on this thread is written to its .tmp and
+    /// checked, and a refused one throws as usual, but none replaces its file. Commit then moves
+    /// them all; disposing without Commit deletes the .tmp files and leaves every file as it was.
+    /// </summary>
+    public static SaveBatch BeginBatch() => _batch = new SaveBatch();
+
+    [ThreadStatic] private static SaveBatch? _batch;
+
+    public sealed class SaveBatch : IDisposable
+    {
+        private readonly List<(string Target, string Temp)> _pending = new();
+        private readonly List<string> _written = new();
+
+        internal void Add(string target, string temp) => _pending.Add((target, temp));
+
+        internal bool Holds(string temp) => _pending.Any(p => p.Temp == temp);
+
+        /// <summary>The files Commit has replaced so far (all of them, once it returns).</summary>
+        public IReadOnlyList<string> Written => _written;
+
+        /// <summary>Replaces each checked file, in the order written.</summary>
+        public void Commit()
+        {
+            if (_batch == this)
+                _batch = null;
+            foreach (var (target, temp) in _pending.ToList())
+            {
+                File.Move(temp, target, overwrite: true);
+                _pending.Remove((target, temp));
+                _written.Add(target);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_batch == this)
+                _batch = null;
+            foreach (var (_, temp) in _pending)
+            {
+                try { File.Delete(temp); } catch { }
+            }
+            _pending.Clear();
         }
     }
 

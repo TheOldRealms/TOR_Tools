@@ -130,6 +130,73 @@ public class StandaloneDocumentStoreLinkedFieldTests : IDisposable
         Assert.Equal("Wood Elves", meta.Attribute("subcategory")?.Value);
     }
 
+    // A save writes tor_strings.xml and its sidecar together: if the sidecar is refused,
+    // tor_strings.xml is not written either.
+    [Fact]
+    public void A_refused_sidecar_means_the_main_file_is_not_written_either()
+    {
+        const string main = """
+<?xml version="1.0" encoding="UTF-8"?>
+<strings>
+  <string id="entry" text="{=entry}Text" />
+</strings>
+""";
+        const string metadata = """
+<?xml version="1.0" encoding="UTF-8"?>
+<StringMetadata>
+  <String id="entry" category="Units" />
+</StringMetadata>
+""";
+        File.WriteAllText(_mainFilePath, main);
+        File.WriteAllText(_metadataFilePath, metadata);
+
+        // An XSD for the sidecar that allows only category "Units".
+        var torCore = Path.Combine(_tempDir, "Modules", "TOR_Core");
+        Directory.CreateDirectory(Path.Combine(_tempDir, "XmlSchemas"));
+        Directory.CreateDirectory(Path.Combine(torCore, "ModuleData", "XmlSchemas"));
+        File.WriteAllText(Path.Combine(torCore, "ModuleData", "XmlSchemas", "tor_strings_metadata.xsd"), """
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="StringMetadata">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="String" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="id" type="xs:string" use="required" />
+            <xs:attribute name="category">
+              <xs:simpleType>
+                <xs:restriction base="xs:string"><xs:enumeration value="Units" /></xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="subcategory" type="xs:string" />
+            <xs:attribute name="comment" type="xs:string" />
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
+""");
+
+        var xmlService = new XmlDocumentService();
+        var store = new StandaloneDocumentStore(xmlService, new StubWorkspaceService(_mainFilePath));
+        store.Initialize();
+        xmlService.Contracts = new TORTools.Core.Schema.XsdContracts(
+            new WorkspaceConfig { BannerlordPath = _tempDir, TorCorePath = torCore });
+
+        Action save = () => store.UpdateEntry("tor_strings.xml", "entry", new Dictionary<string, string?>
+        {
+            ["text"] = "{=entry}Changed",
+            ["category"] = "Not a category",
+        });
+
+        var refused = Assert.Throws<SaveRefusedException>(save);
+        Assert.Contains(refused.Problems, p => p.Message.StartsWith("tor_strings_metadata.xml: "));
+        Assert.Equal(main, File.ReadAllText(_mainFilePath));
+        Assert.Equal(metadata, File.ReadAllText(_metadataFilePath));
+        Assert.False(File.Exists(_mainFilePath + ".tmp"));
+        Assert.False(File.Exists(_metadataFilePath + ".tmp"));
+    }
+
     private StandaloneDocumentStore BuildStore()
     {
         var xmlService = new XmlDocumentService();

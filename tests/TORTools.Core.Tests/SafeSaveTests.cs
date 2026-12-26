@@ -82,6 +82,56 @@ public class SafeSaveTests : IDisposable
         File.Exists(file + ".tmp").Should().BeFalse();
     }
 
+    // A save of two files (tor_lords.xml with tor_heroes.xml) goes through only as a whole.
+    [Fact]
+    public void In_a_batch_no_file_is_replaced_until_commit()
+    {
+        var (contracts, file) = Workspace(Valid);
+        var other = Path.Combine(Folder("plain"), "other.xml");
+        File.WriteAllText(other, Valid);
+        var changed = Valid.Replace("weight=\"1\"", "weight=\"2\"");
+
+        using (var batch = SafeFileWriter.BeginBatch())
+        {
+            SafeFileWriter.Write(file, changed, bom: false, contracts);
+            SafeFileWriter.Write(other, changed, bom: false);
+
+            File.ReadAllText(file).Should().Be(Valid, "nothing is replaced before Commit");
+            File.ReadAllText(other).Should().Be(Valid);
+            batch.Commit();
+        }
+
+        File.ReadAllText(file).Should().Be(changed);
+        File.ReadAllText(other).Should().Be(changed);
+        File.Exists(file + ".tmp").Should().BeFalse();
+        File.Exists(other + ".tmp").Should().BeFalse();
+    }
+
+    [Fact]
+    public void In_a_batch_a_refused_file_means_none_is_replaced()
+    {
+        var (contracts, file) = Workspace(Valid);
+        var other = Path.Combine(Folder("plain"), "other.xml");
+        File.WriteAllText(other, Valid);
+        var changed = Valid.Replace("weight=\"1\"", "weight=\"2\"");
+
+        using (SafeFileWriter.BeginBatch())
+        {
+            SafeFileWriter.Write(other, changed, bom: false); // passes
+            var refused = () => SafeFileWriter.Write(file, Valid.Replace(" weight=\"1\"", ""), bom: false, contracts);
+            refused.Should().Throw<SaveRefusedException>();
+            // No Commit: the caller stops here.
+        }
+
+        File.ReadAllText(other).Should().Be(Valid, "the file that passed is not saved on its own");
+        File.ReadAllText(file).Should().Be(Valid);
+        File.Exists(file + ".tmp").Should().BeFalse();
+        File.Exists(other + ".tmp").Should().BeFalse();
+
+        SafeFileWriter.Write(other, changed, bom: false);
+        File.ReadAllText(other).Should().Be(changed, "after the batch, a save replaces its file at once again");
+    }
+
     [Fact]
     public void Text_that_is_not_xml_is_refused_and_the_original_stays()
     {

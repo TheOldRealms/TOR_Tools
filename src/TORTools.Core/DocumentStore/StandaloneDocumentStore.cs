@@ -311,20 +311,34 @@ public class StandaloneDocumentStore : IDocumentStore
             var groupByField = schema?.GroupByField;
             var groupFieldDef = !string.IsNullOrEmpty(groupByField) ? schema!.GetField(groupByField) : null;
 
-            if (groupFieldDef?.LinkedField == true)
+            // The file and its sidecar are both checked before either is replaced: one refused means
+            // neither is written, and the tool error lists the problems of both.
+            using var batch = SafeFileWriter.BeginBatch();
+            var problems = new List<SaveProblem>();
+            var originalContent = doc.OriginalContent;
+            var documentUnsaved = doc.HasUnsavedChanges;
+
+            try
             {
-                var entries = _xmlService.GetEntries(doc);
-                _xmlService.SaveWithCategoryComments(
-                    doc,
-                    entries,
-                    doc.FilePath,
-                    schema!.RootElement ?? "strings",
-                    compactFormat,
-                    excludeFields);
+                if (groupFieldDef?.LinkedField == true)
+                {
+                    var entries = _xmlService.GetEntries(doc);
+                    _xmlService.SaveWithCategoryComments(
+                        doc,
+                        entries,
+                        doc.FilePath,
+                        schema!.RootElement ?? "strings",
+                        compactFormat,
+                        excludeFields);
+                }
+                else
+                {
+                    _xmlService.Save(doc, null, compactFormat, groupByField, excludeFields);
+                }
             }
-            else
+            catch (SaveRefusedException refused)
             {
-                _xmlService.Save(doc, null, compactFormat, groupByField, excludeFields);
+                problems.AddRange(refused.Problems);
             }
 
             // Write linked-field values back to the sidecar file.
@@ -333,9 +347,24 @@ public class StandaloneDocumentStore : IDocumentStore
                 var baseDir = Path.GetDirectoryName(doc.FilePath);
                 if (!string.IsNullOrEmpty(baseDir))
                 {
-                    SaveMergedDataFile(doc, schema, baseDir);
+                    try
+                    {
+                        SaveMergedDataFile(doc, schema, baseDir);
+                    }
+                    catch (SaveRefusedException refused)
+                    {
+                        problems.AddRange(refused.Problems);
+                    }
                 }
             }
+
+            if (problems.Count > 0)
+            {
+                doc.OriginalContent = originalContent;
+                doc.HasUnsavedChanges = documentUnsaved;
+                throw new SaveRefusedException(doc.FilePath, problems);
+            }
+            batch.Commit();
 
             Log($"SaveDocument({fileKey}) -> saved successfully");
 
@@ -821,9 +850,12 @@ public class StandaloneDocumentStore : IDocumentStore
             var wrapper = new XmlDocumentWrapper(mergedDoc, mergedFilePath, doc.HasBom, doc.Encoding, doc.IndentString);
             _xmlService.Save(wrapper, mergedFilePath, mergedConfig.CompactFormat);
         }
-        catch (Exception ex)
+        catch (SaveRefusedException refused)
         {
-            Log($"SaveMergedData -> error saving {mergedFilePath}: {ex.Message}");
+            // The whole save is refused (SaveDocument); say which file each problem is in.
+            Log($"SaveMergedData -> not saved {mergedFilePath}: {refused.Message}");
+            throw new SaveRefusedException(mergedFilePath, refused.Problems
+                .Select(p => p with { Message = Path.GetFileName(mergedFilePath) + ": " + p.Message }).ToList());
         }
     }
 
