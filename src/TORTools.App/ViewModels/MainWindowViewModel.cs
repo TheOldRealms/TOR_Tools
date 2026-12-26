@@ -805,7 +805,14 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void SaveAll()
+    private void SaveAll() => SaveAllTabs();
+
+    /// <summary>The titles of the open file tabs with unsaved changes.</summary>
+    public IReadOnlyList<string> UnsavedTabTitles =>
+        OpenTabs.Where(t => t.HasUnsavedChanges).Select(t => t.Title).ToList();
+
+    /// <summary>Saves every open file tab. False if any was not (fully) saved.</summary>
+    public bool SaveAllTabs()
     {
         var notSaved = new List<string>();
         foreach (var tab in OpenTabs)
@@ -820,6 +827,7 @@ public partial class MainWindowViewModel : ViewModelBase
         StatusMessage = notSaved.Count == 0
             ? "All files saved"
             : "Not saved: " + string.Join(", ", notSaved) + ". See the validation list in each";
+        return notSaved.Count == 0;
     }
 
     /// <summary>

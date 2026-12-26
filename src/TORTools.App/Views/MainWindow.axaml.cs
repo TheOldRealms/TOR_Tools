@@ -15,6 +15,30 @@ public partial class MainWindow : Window
 
         // Subscribe to focus search event when DataContext is set
         DataContextChanged += OnDataContextChanged;
+        Closing += OnWindowClosing;
+    }
+
+    private bool _closeConfirmed;
+
+    // Unsaved file tabs: ask Save / Don't save / Cancel. A save that does not go through
+    // keeps the window open, with the problems in the validation list.
+    private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closeConfirmed || DataContext is not MainWindowViewModel vm)
+            return;
+        var unsaved = vm.UnsavedTabTitles;
+        if (unsaved.Count == 0)
+            return;
+
+        e.Cancel = true;
+        var choice = await Dialogs.UnsavedChangesDialog.AskAsync(this, unsaved);
+        if (choice == Dialogs.UnsavedChoice.Cancel)
+            return;
+        if (choice == Dialogs.UnsavedChoice.Save && !vm.SaveAllTabs())
+            return;
+
+        _closeConfirmed = true;
+        Close();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

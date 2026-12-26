@@ -112,7 +112,8 @@ public class EntryRowViewModel : INotifyPropertyChanged
     /// Moves fields from modified to saved state.
     /// Also marks WasNew if this was a new entry.
     /// </summary>
-    public void MarkFieldsAsSaved()
+    /// <param name="notSaved">Fields that were not written (a merged data file was refused): they stay modified.</param>
+    public void MarkFieldsAsSaved(IReadOnlySet<string>? notSaved = null)
     {
         // Track if this was a new entry before save
         if (_isNew)
@@ -120,11 +121,13 @@ public class EntryRowViewModel : INotifyPropertyChanged
             WasNew = true;
         }
 
-        foreach (var field in _modifiedFields)
+        foreach (var field in _modifiedFields.ToList())
         {
+            if (notSaved != null && notSaved.Contains(field))
+                continue;
             _savedFields.Add(field);
+            _modifiedFields.Remove(field);
         }
-        _modifiedFields.Clear();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ModifiedFields)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SavedFields)));
     }

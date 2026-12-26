@@ -1402,17 +1402,25 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
             // After save, all entries are no longer "new" - they're in the file now
             // Also mark modified fields as "saved" (for orange/green text indicator)
+            // A merged data file that was not saved (e.g. tor_heroes.xml): its columns stay "not saved".
             Context.NewEntries.Clear();
             foreach (var row in Rows)
             {
                 // MarkFieldsAsSaved must be called BEFORE IsNew = false
                 // so that WasNew gets set correctly
-                row.MarkFieldsAsSaved();
+                row.MarkFieldsAsSaved(Context.PartlySaved != null ? Context.ColumnsNotSaved : null);
                 row.IsNew = false;
             }
 
             // Force UI refresh to update cell colors
             ForceRowsRefresh();
+
+            if (Context.PartlySaved != null)
+            {
+                // The main file is saved, the merged data file is not: list why, and say it was not all saved.
+                ShowSaveRefused(Context.PartlySaved);
+                return false;
+            }
             return true;
         }
         catch (SaveRefusedException refused)

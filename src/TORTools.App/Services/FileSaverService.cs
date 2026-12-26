@@ -31,6 +31,9 @@ public class FileSaverService
         if (context.Schema == null)
             throw new InvalidOperationException("No schema loaded");
 
+        context.PartlySaved = null;
+        context.ColumnsNotSaved = new HashSet<string>();
+
         try
         {
             // Debug: Log state of all rosters before save (for equipment sets)
@@ -130,9 +133,14 @@ public class FileSaverService
                 }
             }
 
-            context.HasUnsavedChanges = false;
+            // Part of the edit (the merged data file) not saved: the tab still has unsaved changes.
+            context.HasUnsavedChanges = context.PartlySaved != null;
             context.HasError = false;
             context.ErrorMessage = "";
+        }
+        catch (SaveRefusedException)
+        {
+            throw; // Not a broken file: the tab lists the problems and keeps the grid.
         }
         catch (Exception ex)
         {
@@ -574,7 +582,21 @@ public class FileSaverService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[SaveMergedData] Error saving {mergedFilePath}: {ex.Message}");
+            // The main file is saved; this one is not. Say so, with each problem on the grid column
+            // it comes from (Hero "faction" is the lords' "clan"), and keep those columns "not saved".
+            Console.WriteLine($"[SaveMergedData] Not saved {mergedFilePath}: {ex.Message}");
+            var mappings = mergedConfig?.FieldMappings ?? new Dictionary<string, string>();
+            var toColumn = mappings.GroupBy(m => m.Value, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+            var problems = ex is SaveRefusedException refused
+                ? refused.Problems.Select(p => p with
+                {
+                    Attribute = p.Attribute != null && toColumn.TryGetValue(p.Attribute, out var column) ? column : p.Attribute,
+                    Message = Path.GetFileName(mergedFilePath) + ": " + p.Message,
+                }).ToList()
+                : new List<SaveProblem> { new(null, null, Path.GetFileName(mergedFilePath) + " could not be saved: " + ex.Message) };
+            context.PartlySaved = new SaveRefusedException(mergedFilePath, problems);
+            context.ColumnsNotSaved = mappings.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
     }
 
