@@ -91,8 +91,9 @@ public class FileEditManager
             // Delegate to FileSaverService
             _fileSaverService.Save(Context);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SaveRefusedException)
         {
+            // A refused save is not a broken file: the tab lists its problems and the grid stays.
             Context.HasError = true;
             Context.ErrorMessage = $"Error saving file: {ex.Message}";
             throw;

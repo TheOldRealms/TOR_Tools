@@ -1,4 +1,5 @@
 using TORTools.Core.Models;
+using TORTools.Core.Schema;
 
 namespace TORTools.Core.Services;
 
@@ -8,13 +9,20 @@ namespace TORTools.Core.Services;
 public interface IXmlDocumentService
 {
     /// <summary>
+    /// The XSD contracts a save is checked against (see SafeFileWriter): a save may not add an
+    /// XSD error the file did not already have. Null: a save only checks that the text is XML.
+    /// </summary>
+    XsdContracts? Contracts { get; set; }
+
+    /// <summary>
     /// Loads an XML document from the specified file path.
     /// </summary>
     XmlDocumentWrapper Load(string filePath);
 
     /// <summary>
     /// Saves the XML document to the specified file path with minimal formatting changes.
-    /// Uses atomic write (temp file + rename) for safety.
+    /// Writes a temp file, checks it, then replaces the file in one move (see SafeFileWriter).
+    /// Throws SaveRefusedException, leaving the file as it was, when the check fails.
     /// </summary>
     /// <param name="document">The document to save.</param>
     /// <param name="filePath">Optional path override.</param>

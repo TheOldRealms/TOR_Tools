@@ -537,14 +537,12 @@ public class CraftingPieceCatalogService
 
         if (updatedCount > 0)
         {
-            // Save with atomic write (temp file + rename)
-            var tempPath = _piecesFilePath + ".tmp";
-            using (var writer = new StreamWriter(tempPath, false, System.Text.Encoding.UTF8))
+            // Checked, then replaced in one move (SafeFileWriter); same text as before.
+            SafeFileWriter.Write(_piecesFilePath, stream =>
             {
+                using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
                 doc.Save(writer);
-            }
-            File.Delete(_piecesFilePath);
-            File.Move(tempPath, _piecesFilePath);
+            });
             Console.Error.WriteLine($"[SavePieceOffsets] Saved {updatedCount} piece(s) to {_piecesFilePath}");
         }
 

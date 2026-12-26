@@ -245,7 +245,7 @@ public class TupleListService
             }
 
             // Save the file
-            doc.Save(sourceFilePath);
+            SafeFileWriter.Write(sourceFilePath, stream => doc.Save(stream));
             Console.Error.WriteLine($"[TupleListService] Saved {tuples.Count} tuples for {localKey} to {Path.GetFileName(sourceFilePath)}");
 
             // Update the cache

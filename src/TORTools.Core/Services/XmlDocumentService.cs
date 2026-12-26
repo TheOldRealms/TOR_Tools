@@ -2,6 +2,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using TORTools.Core.Models;
+using TORTools.Core.Schema;
 
 namespace TORTools.Core.Services;
 
@@ -10,6 +11,15 @@ namespace TORTools.Core.Services;
 /// </summary>
 public class XmlDocumentService : IXmlDocumentService
 {
+    /// <param name="contracts">See Contracts.</param>
+    public XmlDocumentService(XsdContracts? contracts = null)
+    {
+        Contracts = contracts;
+    }
+
+    /// <inheritdoc />
+    public XsdContracts? Contracts { get; set; }
+
     /// <summary>
     /// Loads an XML document from the specified file path.
     /// Preserves whitespace and detects encoding/BOM.
@@ -54,25 +64,34 @@ public class XmlDocumentService : IXmlDocumentService
         var root = wrapper.Document.Root;
         if (root == null) return;
 
-        var text = originalContent.Replace("\r\n", "\n");
+        var text = NormalizeLineBreaks(originalContent);
+        // Count line breaks the way the XML reader does for its line numbers: "\r\n" (made "\n"),
+        // "\n" and a bare "\r" (made BareCr) each end a line.
         var lineStarts = new List<int> { 0 };
         for (var i = 0; i < text.Length; i++)
-            if (text[i] == '\n') lineStarts.Add(i + 1);
+            if (text[i] is '\n' or BareCr) lineStarts.Add(i + 1);
 
         var rootEnd = text.LastIndexOf($"</{root.Name.LocalName}>", StringComparison.Ordinal);
         var snapshots = new Dictionary<XElement, EntrySnapshot>();
+        var textSnapshots = new Dictionary<XText, (string, string)>();
         for (var node = root.FirstNode; node != null; node = node.NextNode)
         {
-            if (node is not XElement element) continue;
-            var start = NodeOffset(element, lineStarts, text, 0);
+            var start = NodeOffset(node, lineStarts, text, 0);
             var end = node.NextNode != null ? NodeOffset(node.NextNode, lineStarts, text, 0) : rootEnd;
             if (start < 0 || end <= start) continue;
+            if (node is XText between)
+            {
+                textSnapshots[between] = (between.ToString(SaveOptions.DisableFormatting), text[start..end]);
+                continue;
+            }
+            if (node is not XElement element) continue;
             var raw = text[start..end];
             if (!raw.StartsWith("<" + element.Name.LocalName, StringComparison.Ordinal)) continue;
             snapshots[element] = new EntrySnapshot(
                 element.ToString(SaveOptions.DisableFormatting), raw, start, new XElement(element));
         }
         wrapper.EntrySnapshots = snapshots;
+        wrapper.TextSnapshots = textSnapshots;
         wrapper.LoadedLineStarts = lineStarts;
     }
 
@@ -88,7 +107,9 @@ public class XmlDocumentService : IXmlDocumentService
         if (!info.HasLineInfo() || info.LineNumber > lineStarts.Count) return -1;
         var pos = lineStarts[info.LineNumber - 1] + info.LinePosition - 1 - textStart;
         if (pos < 0 || pos > text.Length) return -1;
-        return node is XText ? pos : text.LastIndexOf('<', Math.Min(pos, text.Length - 1));
+        // Search from the character before the reported position: a comment such as
+        // "<!--<Scene .../>-->" reports the position of the '<' inside it.
+        return node is XText ? pos : text.LastIndexOf('<', Math.Min(pos - 1, text.Length - 1));
     }
 
     /// <summary>
@@ -102,48 +123,20 @@ public class XmlDocumentService : IXmlDocumentService
     public void Save(XmlDocumentWrapper document, string? filePath = null, bool compactFormat = false, string? groupByField = null, HashSet<string>? excludeFields = null)
     {
         var targetPath = filePath ?? document.FilePath;
-        var tempPath = targetPath + ".tmp";
 
-        try
-        {
-            // Keep the file as it was: only edited entries change. Grouping rewrites
-            // the order on purpose, so it uses the full rewrite below.
-            var content = string.IsNullOrEmpty(groupByField)
-                ? BuildPreservingLayout(document, compactFormat, excludeFields)
-                : null;
-            content ??= BuildRewritten(document, compactFormat, groupByField, excludeFields);
+        // Keep the file as it was: only edited entries change. Grouping rewrites
+        // the order on purpose, so it uses the full rewrite below.
+        var content = string.IsNullOrEmpty(groupByField)
+            ? BuildPreservingLayout(document, compactFormat, excludeFields)
+            : null;
+        content ??= BuildRewritten(document, compactFormat, groupByField, excludeFields);
 
-            // Write with proper encoding and BOM
-            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
-            {
-                if (document.HasBom)
-                {
-                    byte[] bom = { 0xEF, 0xBB, 0xBF };
-                    stream.Write(bom, 0, bom.Length);
-                }
+        // Throws SaveRefusedException, and leaves the file as it was, when the text is not XML
+        // or would add an XSD error.
+        SafeFileWriter.Write(targetPath, content, document.HasBom, Contracts);
 
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(content);
-            }
-
-            // Atomic replace
-            if (File.Exists(targetPath))
-            {
-                File.Delete(targetPath);
-            }
-            File.Move(tempPath, targetPath);
-
-            document.OriginalContent = content;
-            document.HasUnsavedChanges = false;
-        }
-        catch
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-            throw;
-        }
+        document.OriginalContent = content;
+        document.HasUnsavedChanges = false;
     }
 
     /// <summary>
@@ -160,7 +153,9 @@ public class XmlDocumentService : IXmlDocumentService
         if (string.IsNullOrEmpty(original) || root == null)
             return null;
 
-        original = original.Replace("\r\n", "\n");
+        if (original.Contains(BareCr))
+            return null; // the marker below would be mistaken for a line break: rewrite instead
+        original = NormalizeLineBreaks(original);
         var rootName = root.Name.LocalName;
 
         // Find the root's start and end tags in the original text.
@@ -183,6 +178,9 @@ public class XmlDocumentService : IXmlDocumentService
             if (node is XText text)
             {
                 var value = text.ToString(SaveOptions.DisableFormatting);
+                // Unchanged since loading: write the file's own text (it may have a bare "\r").
+                if (document.TextSnapshots != null && document.TextSnapshots.TryGetValue(text, out var loaded) && loaded.Parsed == value)
+                    value = loaded.Raw;
                 if (skipLeadingNewline && value.StartsWith('\n'))
                     value = value[1..];
                 sb.Append(value);
@@ -255,8 +253,16 @@ public class XmlDocumentService : IXmlDocumentService
 
         // XLinq writes line breaks as the platform newline; use the file's own.
         var content = sb.ToString().Replace("\r\n", "\n");
-        return document.OriginalContent.Contains("\r\n") ? content.Replace("\n", "\r\n") : content;
+        content = document.OriginalContent.Contains("\r\n") ? content.Replace("\n", "\r\n") : content;
+        return content.Replace(BareCr, '\r');
     }
+
+    // Stands in for a bare "\r" (one not followed by "\n") while a file's text is worked on,
+    // so the line break clean-up above leaves it alone. A private-use character, not found in the mod files.
+    private const char BareCr = '\uE000';
+
+    // "\r\n" becomes "\n", and a bare "\r" becomes BareCr (some files have "\r\r\n").
+    private static string NormalizeLineBreaks(string text) => text.Replace("\r\n", "\n").Replace('\r', BareCr);
 
     /// <summary>
     /// Position of the root start tag in the original text, skipping the
@@ -446,7 +452,7 @@ public class XmlDocumentService : IXmlDocumentService
             if (root != null)
             {
                 // Write root element
-                sb.AppendLine($"<{root.Name.LocalName}>");
+                sb.AppendLine(RootStartTag(root, root.Name.LocalName));
 
                 // Group by field if specified
                 if (!string.IsNullOrEmpty(groupByField))
@@ -619,108 +625,77 @@ public class XmlDocumentService : IXmlDocumentService
         bool compactFormat = true,
         HashSet<string>? excludeFields = null)
     {
-        var tempPath = filePath + ".tmp";
+        var sb = new StringBuilder();
+        var indent = document.IndentString;
 
-        try
+        // Write XML declaration
+        var decl = document.Document.Declaration;
+        if (decl != null)
         {
-            var sb = new StringBuilder();
-            var indent = document.IndentString;
+            var encodingStr = document.OriginalEncodingString ?? "UTF-8";
+            sb.AppendLine($"<?xml version=\"{decl.Version}\" encoding=\"{encodingStr}\"?>");
+        }
 
-            // Write XML declaration
-            var decl = document.Document.Declaration;
-            if (decl != null)
-            {
-                var encodingStr = document.OriginalEncodingString ?? "UTF-8";
-                sb.AppendLine($"<?xml version=\"{decl.Version}\" encoding=\"{encodingStr}\"?>");
-            }
+        // Write root element
+        sb.AppendLine(RootStartTag(document.Document.Root, rootElement));
 
-            // Write root element
-            sb.AppendLine($"<{rootElement}>");
+        // Group entries by category, maintaining original order within each category
+        var groupedEntries = entries
+            .Select((entry, index) => new { entry, index })
+            .GroupBy(x => x.entry.GetAttributeValue("category") ?? "Uncategorized")
+            .OrderBy(g => g.Min(x => x.index)) // Keep category order based on first occurrence
+            .ToList();
 
-            // Group entries by category, maintaining original order within each category
-            var groupedEntries = entries
-                .Select((entry, index) => new { entry, index })
-                .GroupBy(x => x.entry.GetAttributeValue("category") ?? "Uncategorized")
-                .OrderBy(g => g.Min(x => x.index)) // Keep category order based on first occurrence
+        foreach (var categoryGroup in groupedEntries)
+        {
+            var category = categoryGroup.Key;
+
+            // Group by subcategory within this category
+            var subcategoryGroups = categoryGroup
+                .GroupBy(x => x.entry.GetAttributeValue("subcategory") ?? "")
+                .OrderBy(g => g.Min(x => x.index))
                 .ToList();
 
-            foreach (var categoryGroup in groupedEntries)
+            bool categoryCommentWritten = false;
+
+            foreach (var subcatGroup in subcategoryGroups)
             {
-                var category = categoryGroup.Key;
+                var subcategory = subcatGroup.Key;
 
-                // Group by subcategory within this category
-                var subcategoryGroups = categoryGroup
-                    .GroupBy(x => x.entry.GetAttributeValue("subcategory") ?? "")
-                    .OrderBy(g => g.Min(x => x.index))
-                    .ToList();
-
-                bool categoryCommentWritten = false;
-
-                foreach (var subcatGroup in subcategoryGroups)
+                // Determine the comment to write
+                if (!string.IsNullOrEmpty(subcategory))
                 {
-                    var subcategory = subcatGroup.Key;
-
-                    // Determine the comment to write
-                    if (!string.IsNullOrEmpty(subcategory))
-                    {
-                        // Write combined category - subcategory comment
-                        sb.AppendLine();
-                        sb.AppendLine($"{indent}<!-- {category} - {subcategory} -->");
-                        categoryCommentWritten = true;
-                    }
-                    else if (!categoryCommentWritten)
-                    {
-                        // Write category-only comment
-                        sb.AppendLine();
-                        sb.AppendLine($"{indent}<!-- {category} -->");
-                        categoryCommentWritten = true;
-                    }
-
-                    // Write entries in this subcategory
-                    foreach (var item in subcatGroup.OrderBy(x => x.index))
-                    {
-                        if (compactFormat)
-                            WriteElementCompact(sb, item.entry.OriginalElement, indent, excludeFields);
-                        else
-                            WriteElementWithMultiLineAttributes(sb, item.entry.OriginalElement, indent, excludeFields);
-                    }
+                    // Write combined category - subcategory comment
+                    sb.AppendLine();
+                    sb.AppendLine($"{indent}<!-- {category} - {subcategory} -->");
+                    categoryCommentWritten = true;
                 }
-            }
-
-            sb.Append($"</{rootElement}>");
-
-            var content = sb.ToString();
-
-            // Write with proper encoding and BOM
-            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
-            {
-                if (document.HasBom)
+                else if (!categoryCommentWritten)
                 {
-                    byte[] bom = { 0xEF, 0xBB, 0xBF };
-                    stream.Write(bom, 0, bom.Length);
+                    // Write category-only comment
+                    sb.AppendLine();
+                    sb.AppendLine($"{indent}<!-- {category} -->");
+                    categoryCommentWritten = true;
                 }
 
-                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(content);
+                // Write entries in this subcategory
+                foreach (var item in subcatGroup.OrderBy(x => x.index))
+                {
+                    if (compactFormat)
+                        WriteElementCompact(sb, item.entry.OriginalElement, indent, excludeFields);
+                    else
+                        WriteElementWithMultiLineAttributes(sb, item.entry.OriginalElement, indent, excludeFields);
+                }
             }
-
-            // Atomic replace
-            if (File.Exists(filePath))
-            {
-                File.Delete(filePath);
-            }
-            File.Move(tempPath, filePath);
-
-            Console.Error.WriteLine($"[SaveWithCategoryComments] Saved {entries.Count} entries to {filePath}");
         }
-        catch
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
-            throw;
-        }
+
+        sb.Append($"</{rootElement}>");
+
+        var content = sb.ToString();
+
+        SafeFileWriter.Write(filePath, content, document.HasBom, Contracts);
+
+        Console.Error.WriteLine($"[SaveWithCategoryComments] Saved {entries.Count} entries to {filePath}");
     }
 
     /// <summary>
@@ -799,6 +774,29 @@ public class XmlDocumentService : IXmlDocumentService
         }
 
         return content;
+    }
+
+    /// <summary>
+    /// The root's start tag with all its attributes (for example xmlns:xsi and
+    /// xsi:noNamespaceSchemaLocation, or the game settings on tor_config.xml).
+    /// </summary>
+    private static string RootStartTag(XElement? root, string name)
+    {
+        var sb = new StringBuilder("<").Append(name);
+        foreach (var attribute in root?.Attributes() ?? Enumerable.Empty<XAttribute>())
+        {
+            string attributeName;
+            if (attribute.IsNamespaceDeclaration)
+                attributeName = attribute.Name.Namespace == XNamespace.Xmlns ? "xmlns:" + attribute.Name.LocalName : "xmlns";
+            else if (attribute.Name.Namespace == XNamespace.None)
+                attributeName = attribute.Name.LocalName;
+            else
+                attributeName = root!.GetPrefixOfNamespace(attribute.Name.Namespace) is { } prefix
+                    ? prefix + ":" + attribute.Name.LocalName
+                    : attribute.Name.LocalName;
+            sb.Append(' ').Append(attributeName).Append("=\"").Append(EscapeXmlAttributeValue(attribute.Value)).Append('"');
+        }
+        return sb.Append('>').ToString();
     }
 
     /// <summary>

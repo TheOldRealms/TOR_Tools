@@ -31,6 +31,9 @@ public class FileSaverService
         if (context.Schema == null)
             throw new InvalidOperationException("No schema loaded");
 
+        context.PartlySaved = null;
+        context.ColumnsNotSaved = new HashSet<string>();
+
         try
         {
             // Debug: Log state of all rosters before save (for equipment sets)
@@ -67,6 +70,15 @@ public class FileSaverService
                     Console.WriteLine($"[Save] Migrated {migrated} inline crossRef values to sidecar(s)");
             }
 
+            // Every file this save writes (the main file, split files, the merged data file) is
+            // checked first, and only if all pass are they replaced; one refused means none is.
+            using var batch = SafeFileWriter.BeginBatch();
+            var problems = new List<SaveProblem>();
+            var originalContent = context.Document.OriginalContent;
+            var documentUnsaved = context.Document.HasUnsavedChanges;
+
+            try
+            {
             // Check if this is a multi-file schema that needs split saving
             if (context.Schema.AdditionalSourceFiles != null && context.Schema.AdditionalSourceFiles.Count > 0)
             {
@@ -118,21 +130,66 @@ public class FileSaverService
                     _xmlService.Save(context.Document, null, compactFormat, groupByField,
                         linkedFields.Count > 0 ? linkedFields : null);
                 }
+            }
+            }
+            catch (SaveRefusedException refused)
+            {
+                problems.AddRange(refused.Problems);
+            }
 
-                // Save merged data file if configured (e.g., tor_strings_metadata.xml)
-                if (context.Schema.MergedDataFile != null)
+            // Save merged data file if configured (e.g., tor_heroes.xml, tor_strings_metadata.xml)
+            if (context.Schema.MergedDataFile != null)
+            {
+                var baseDir = Path.GetDirectoryName(context.FilePath);
+                if (!string.IsNullOrEmpty(baseDir))
                 {
-                    var baseDir = Path.GetDirectoryName(context.FilePath);
-                    if (!string.IsNullOrEmpty(baseDir))
+                    try
                     {
                         SaveMergedDataFile(context, baseDir);
+                    }
+                    catch (SaveRefusedException refused)
+                    {
+                        problems.AddRange(refused.Problems);
                     }
                 }
             }
 
-            context.HasUnsavedChanges = false;
+            // Any file refused: none is written, and the tab keeps its edits and lists why.
+            if (problems.Count > 0)
+            {
+                context.Document.OriginalContent = originalContent;
+                context.Document.HasUnsavedChanges = documentUnsaved;
+                throw new SaveRefusedException(context.FilePath, problems);
+            }
+
+            // All checked: replace them. Only if one cannot be replaced after another was (a file
+            // locked by another program) is the edit part saved; what was not written stays unsaved.
+            try
+            {
+                batch.Commit();
+            }
+            catch (Exception ex) when (batch.Written.Count > 0)
+            {
+                Console.WriteLine($"[Save] Partly saved, {string.Join(", ", batch.Written)} written: {ex.Message}");
+                var mergedPath = context.Schema.MergedDataFile != null
+                    ? FindSourceFile(Path.GetDirectoryName(context.FilePath) ?? "", context.Schema.MergedDataFile.FileName)
+                    : null;
+                context.PartlySaved = new SaveRefusedException(context.FilePath,
+                    new List<SaveProblem> { new(null, null, "only " + string.Join(", ", batch.Written.Select(Path.GetFileName))
+                        + " could be written; the rest could not: " + ex.Message) });
+                context.ColumnsNotSaved = mergedPath != null && !batch.Written.Contains(mergedPath)
+                    ? context.Schema.MergedDataFile!.FieldMappings.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>();
+            }
+
+            // Part of the edit not written: the tab still has unsaved changes.
+            context.HasUnsavedChanges = context.PartlySaved != null;
             context.HasError = false;
             context.ErrorMessage = "";
+        }
+        catch (SaveRefusedException)
+        {
+            throw; // Not a broken file: the tab lists the problems and keeps the grid.
         }
         catch (Exception ex)
         {
@@ -378,12 +435,7 @@ public class FileSaverService
                 _xmlService.Save(doc, filePath, compactFormat);
             }
         }
-
-        // Save merged data file if configured (e.g., tor_heroes.xml)
-        if (context.Schema.MergedDataFile != null)
-        {
-            SaveMergedDataFile(context, baseDir);
-        }
+        // The merged data file (e.g. tor_heroes.xml) is written by Save, after this.
     }
 
     /// <summary>
@@ -574,7 +626,20 @@ public class FileSaverService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[SaveMergedData] Error saving {mergedFilePath}: {ex.Message}");
+            // Refused (or could not be built): the whole save is refused. Each problem goes on the
+            // grid column it comes from (Hero "faction" is the lords' "clan").
+            Console.WriteLine($"[SaveMergedData] Not saved {mergedFilePath}: {ex.Message}");
+            var mappings = mergedConfig?.FieldMappings ?? new Dictionary<string, string>();
+            var toColumn = mappings.GroupBy(m => m.Value, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
+            var problems = ex is SaveRefusedException refused
+                ? refused.Problems.Select(p => p with
+                {
+                    Attribute = p.Attribute != null && toColumn.TryGetValue(p.Attribute, out var column) ? column : p.Attribute,
+                    Message = Path.GetFileName(mergedFilePath) + ": " + p.Message,
+                }).ToList()
+                : new List<SaveProblem> { new(null, null, Path.GetFileName(mergedFilePath) + " could not be saved: " + ex.Message) };
+            throw new SaveRefusedException(mergedFilePath ?? mergedConfig?.FileName ?? "", problems);
         }
     }
 

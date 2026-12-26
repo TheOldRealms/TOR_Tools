@@ -495,9 +495,11 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
     private static FileEditManager CreateFileEditManager(string filePath)
     {
-        var xmlService = new XmlDocumentService();
         // The schema gets the XSD contract of the saved workspace: types, required fields, allowed values.
-        var schemaService = new SchemaService(contracts: XsdContracts.FromSavedWorkspace());
+        // Saves are checked against the same contracts.
+        var contracts = XsdContracts.FromSavedWorkspace();
+        var xmlService = new XmlDocumentService(contracts);
+        var schemaService = new SchemaService(contracts: contracts);
         var validationService = new ValidationService();
         var gitValueService = new GitValueService();
         var crossRefService = new CrossReferenceService();
@@ -867,16 +869,50 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         // Update the observable collection from the manager
         Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
         {
-            ValidationIssues.Clear();
-            foreach (var issue in ValidationManager.Issues)
-            {
-                ValidationIssues.Add(issue);
-            }
-
-            ValidationErrorCount = ValidationManager.ErrorCount;
-            ValidationWarningCount = ValidationManager.WarningCount;
-            OnPropertyChanged(nameof(ValidationSummary));
+            ShowValidationIssues();
         });
+    }
+
+    // Fills the list: the refused save's problems first (they stay until the next save), then validation's.
+    // A save problem that validation already shows on the same row and field is left out, so it is listed once.
+    private void ShowValidationIssues()
+    {
+        var validation = ValidationManager.Issues.ToList();
+        var saveIssues = _saveIssues.Where(s => !validation.Any(v =>
+            v.Severity == ValidationSeverity.Error && v.RowIndex == s.RowIndex
+            && string.Equals(v.AttributeName, s.AttributeName, StringComparison.OrdinalIgnoreCase))).ToList();
+
+        ValidationIssues.Clear();
+        foreach (var issue in saveIssues)
+            ValidationIssues.Add(issue);
+        foreach (var issue in validation)
+            ValidationIssues.Add(issue);
+
+        ValidationErrorCount = ValidationManager.ErrorCount + saveIssues.Count;
+        ValidationWarningCount = ValidationManager.WarningCount;
+        OnPropertyChanged(nameof(ValidationSummary));
+    }
+
+    // The problems of the last save, if it was refused. Cleared by the next save that works.
+    private List<ValidationIssue> _saveIssues = new();
+
+    // Lists each problem on its entry's row and opens the list.
+    private void ShowSaveRefused(SaveRefusedException refused)
+    {
+        _saveIssues = refused.Problems.Select(p =>
+        {
+            var rowIndex = p.EntryId == null ? -1 : Rows.ToList().FindIndex(r => r.XmlEntry.Id == p.EntryId);
+            return new ValidationIssue
+            {
+                RowIndex = Math.Max(rowIndex, 0),
+                AttributeName = p.Attribute ?? "",
+                Message = "Not saved: " + p.Message,
+                Severity = ValidationSeverity.Error,
+                EntryId = p.EntryId,
+            };
+        }).ToList();
+        ShowValidationIssues();
+        IsValidationPanelExpanded = true;
     }
 
     [RelayCommand]
@@ -1089,8 +1125,8 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     {
         foreach (var row in Rows)
         {
-            row.CellValueChanged -= OnCellValueChanged; // Unsubscribe first to avoid duplicates
-            row.CellValueChanged += OnCellValueChanged;
+            row.CellValueChanged -= OnCellValueChangedHandler; // Unsubscribe first to avoid duplicates
+            row.CellValueChanged += OnCellValueChangedHandler;
         }
     }
 
@@ -1184,6 +1220,30 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
     protected void OnCellValueChangedHandler(object? sender, CellValueChangedEventArgs e)
     {
         OnCellValueChanged(sender, e);
+        if (sender is EntryRowViewModel row)
+        {
+            ClearSaveIssues(row, e.ColumnName);
+            ValidateEditedField(row, e.ColumnName);
+        }
+    }
+
+    // Checks the edited field at once and redraws the cells, so an invalid value shows as an
+    // error straight away rather than as "not saved" until the full validation (debounced,
+    // see MarkAsModified) catches up.
+    private void ValidateEditedField(EntryRowViewModel row, string columnName)
+    {
+        CellValidationHelper.ValidateAndRegister(ValidationManager, row.RowNumber - 1, columnName,
+            row[columnName], GetFieldDefinition(columnName), row.XmlEntry.Id, forceRevalidate: true);
+        RequestCellRefresh();
+    }
+
+    // A "Not saved" problem on a field goes away once that field is edited; the next save checks it again.
+    private void ClearSaveIssues(EntryRowViewModel row, string columnName)
+    {
+        var removed = _saveIssues.RemoveAll(i => i.EntryId != null && i.EntryId == row.XmlEntry.Id
+            && string.Equals(i.AttributeName, columnName, StringComparison.OrdinalIgnoreCase));
+        if (removed > 0)
+            ShowValidationIssues();
     }
 
     /// <summary>
@@ -1305,16 +1365,35 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         return sourceValue;
     }
 
-    public void Save()
+    // The error shown is from a save that failed (not, say, from loading), so a good save clears it.
+    private bool _showingSaveError;
+
+    /// <summary>
+    /// Saves the file. False when the save failed (ErrorMessage says why) or was refused
+    /// (its problems are at the top of the validation list).
+    /// </summary>
+    public bool Save()
     {
         if (Context.Document == null)
-            return;
+            return true;
 
         _isSaving = true;
         try
         {
             // Delegate to FileEditManager for save logic
             _fileEditManager.Save();
+
+            if (_showingSaveError)
+            {
+                Context.HasError = false;
+                Context.ErrorMessage = "";
+                _showingSaveError = false;
+            }
+            if (_saveIssues.Count > 0)
+            {
+                _saveIssues.Clear();
+                ShowValidationIssues();
+            }
 
             // Copy state from Context to ViewModel properties
             HasUnsavedChanges = Context.HasUnsavedChanges;
@@ -1323,17 +1402,32 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
             // After save, all entries are no longer "new" - they're in the file now
             // Also mark modified fields as "saved" (for orange/green text indicator)
+            // A merged data file that was not saved (e.g. tor_heroes.xml): its columns stay "not saved".
             Context.NewEntries.Clear();
             foreach (var row in Rows)
             {
                 // MarkFieldsAsSaved must be called BEFORE IsNew = false
                 // so that WasNew gets set correctly
-                row.MarkFieldsAsSaved();
+                row.MarkFieldsAsSaved(Context.PartlySaved != null ? Context.ColumnsNotSaved : null);
                 row.IsNew = false;
             }
 
             // Force UI refresh to update cell colors
             ForceRowsRefresh();
+
+            if (Context.PartlySaved != null)
+            {
+                // The main file is saved, the merged data file is not: list why, and say it was not all saved.
+                ShowSaveRefused(Context.PartlySaved);
+                return false;
+            }
+            return true;
+        }
+        catch (SaveRefusedException refused)
+        {
+            // The file on disk is unchanged and the edits are kept: list what to fix, keep the grid.
+            ShowSaveRefused(refused);
+            return false;
         }
         catch (Exception ex)
         {
@@ -1341,6 +1435,8 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
             ErrorMessage = $"Error saving file: {ex.Message}";
             Context.HasError = true;
             Context.ErrorMessage = ex.Message;
+            _showingSaveError = true;
+            return false;
         }
         finally
         {
@@ -1527,7 +1623,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         PopulateCrossReferenceValues(newRow, newEntry);
 
         // Subscribe to change events
-        newRow.CellValueChanged += OnCellValueChanged;
+        newRow.CellValueChanged += OnCellValueChangedHandler;
 
         // Suppress scroll-into-view - the new row is already visible next to the selected row
         SuppressScrollIntoView = true;
@@ -1930,7 +2026,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
                 }
 
                 PopulateCrossReferenceValues(newRow, entry);
-                newRow.CellValueChanged += OnCellValueChanged;
+                newRow.CellValueChanged += OnCellValueChangedHandler;
 
                 // Insert at correct position
                 Rows.Insert(i, newRow);

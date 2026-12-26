@@ -49,7 +49,9 @@ public static class CellValidationHelper
             // Register any issues found
             foreach (var issue in result.Issues)
             {
-                var key = $"cell_{rowIndex}_{fieldName}_{issue.CurrentValue ?? "empty"}";
+                // The full validation's key (ValidationCoordinator), so its next run replaces this one
+                // rather than listing the same problem twice.
+                var key = $"basic_{rowIndex}_{fieldName}_{issue.CurrentValue ?? "empty"}";
                 manager.RegisterError(key, issue);
             }
         }

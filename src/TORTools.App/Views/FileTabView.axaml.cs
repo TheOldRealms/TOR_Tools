@@ -622,19 +622,6 @@ public partial class FileTabView : UserControl
                 ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*")
             };
 
-            // Error indicator icon (only visible when row has validation errors)
-            var errorIcon = new TextBlock
-            {
-                Text = "⚠",
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromRgb(237, 66, 69)), // Discord red
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                IsVisible = false,
-                Margin = new Thickness(2, 0, 0, 0)
-            };
-            Grid.SetColumn(errorIcon, 0);
-
             // Paste button (only visible when there's copied data)
             var pasteButton = new Button
             {
@@ -665,40 +652,6 @@ public partial class FileTabView : UserControl
                         vm.PasteRow();
                     }
                 };
-
-                // Update error icon visibility based on validation issues for this row
-                void UpdateErrorIcon()
-                {
-                    var rowIndex = rowVm.RowNumber - 1;
-                    var hasErrors = vm.ValidationManager.Issues
-                        .Any(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Error);
-                    var hasWarnings = !hasErrors && vm.ValidationManager.Issues
-                        .Any(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Warning);
-
-                    errorIcon.IsVisible = hasErrors || hasWarnings;
-                    if (hasErrors)
-                    {
-                        errorIcon.Foreground = new SolidColorBrush(Color.FromRgb(237, 66, 69)); // Red
-                        var errorMessages = vm.ValidationManager.Issues
-                            .Where(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Error)
-                            .Select(i => $"{i.AttributeName}: {i.Message}");
-                        ToolTip.SetTip(errorIcon, string.Join("\n", errorMessages));
-                    }
-                    else if (hasWarnings)
-                    {
-                        errorIcon.Foreground = new SolidColorBrush(Color.FromRgb(255, 180, 0)); // Orange
-                        var warningMessages = vm.ValidationManager.Issues
-                            .Where(i => i.RowIndex == rowIndex && i.Severity == Core.Validation.ValidationSeverity.Warning)
-                            .Select(i => $"{i.AttributeName}: {i.Message}");
-                        ToolTip.SetTip(errorIcon, string.Join("\n", warningMessages));
-                    }
-                }
-
-                // Initial update
-                UpdateErrorIcon();
-
-                // Subscribe to validation changes
-                vm.ValidationManager.IssuesChanged += (s, e) => UpdateErrorIcon();
             }
 
             // Update visibility when copy state changes
@@ -710,7 +663,6 @@ public partial class FileTabView : UserControl
                 }
             };
 
-            grid.Children.Add(errorIcon);
             grid.Children.Add(pasteButton);
 
             // Row number text - clickable to select entire row (Google Sheets-like)
@@ -1041,7 +993,7 @@ public partial class FileTabView : UserControl
                             // Valid trait - clickable link
                             // Use orange text if field was saved but not committed
                             var linkColor = rowVm.IsFieldSaved(attributeName)
-                                ? Color.FromRgb(255, 165, 0)   // Orange for saved
+                                ? Color.FromRgb(157, 190, 240) // Blue for saved, not committed (CellStyles .saved text)
                                 : Color.FromRgb(0, 120, 215);  // Blue for normal
 
                             // Check if this is an ability or trait field and try to show icon

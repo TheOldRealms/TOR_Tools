@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using TORTools.App.ViewModels;
 using TORTools.Core.Models;
 using TORTools.Core.Schema;
+using TORTools.Core.Services;
 using TORTools.Core.Validation;
 
 namespace TORTools.App.Models;
@@ -92,6 +93,19 @@ public class FileEditContext
     /// Error message if HasError is true.
     /// </summary>
     public string ErrorMessage { get; set; } = "";
+
+    /// <summary>
+    /// Set by a save that wrote the main file but not its merged data file (for example
+    /// tor_lords.xml saved, tor_heroes.xml refused): why, with each problem on the grid column
+    /// it comes from. Null when the whole save went through.
+    /// </summary>
+    public SaveRefusedException? PartlySaved { get; set; }
+
+    /// <summary>
+    /// The grid columns kept in the merged data file that PartlySaved could not save:
+    /// these stay "not saved" until a save writes them.
+    /// </summary>
+    public IReadOnlySet<string> ColumnsNotSaved { get; set; } = new HashSet<string>();
 
     /// <summary>
     /// Clears all state (for reload scenarios).

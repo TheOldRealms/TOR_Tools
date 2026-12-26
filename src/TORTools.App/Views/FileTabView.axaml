@@ -222,6 +222,29 @@
                                    FontWeight="SemiBold"
                                    Foreground="#dcddde"
                                    VerticalAlignment="Center"/>
+                        <!-- Legend: what the cell colours mean (colours as in Themes/CellStyles.axaml) -->
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="12"
+                                    Margin="16,0,0,0"
+                                    VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border Width="10" Height="10" CornerRadius="2" BorderBrush="#D05A5A" BorderThickness="1" VerticalAlignment="Center"/>
+                                <TextBlock Text="Error" FontSize="11" Foreground="#E89A9A" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border Width="10" Height="10" CornerRadius="2" BorderBrush="#D08A4A" BorderThickness="1" VerticalAlignment="Center"/>
+                                <TextBlock Text="Warning" FontSize="11" Foreground="#E8B07A" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border Width="10" Height="10" CornerRadius="2" BorderBrush="#4FB37A" BorderThickness="1" VerticalAlignment="Center"/>
+                                <TextBlock Text="Not saved" FontSize="11" Foreground="#9FD9B4" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <Border Width="10" Height="10" CornerRadius="2" BorderBrush="#6E9FE0" BorderThickness="1" VerticalAlignment="Center"/>
+                                <TextBlock Text="Not committed" FontSize="11" Foreground="#9DBEF0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
                         <TextBlock Grid.Column="2"
                                    Text="{Binding ValidationSummary}"
                                    Foreground="#b9bbbe"
