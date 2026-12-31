@@ -284,6 +284,175 @@ public class StandaloneDocumentStoreCrossRefTests : IDisposable
         Assert.Equal("elf", entry.Attribute("RaceLock")?.Value);
     }
 
+    private const string RefusalMain = """
+<?xml version="1.0" encoding="utf-8"?>
+<Items>
+  <Item id="helmet_a" name="Helmet A" Type="HeadArmor" culture="Culture.vlandia" value="100" />
+</Items>
+""";
+
+    private const string RefusalSidecar = """
+<?xml version="1.0" encoding="utf-8"?>
+<ExtendedItemObjectPropertiesRoot>
+  <ExtendedItemObjectProperties ItemStringId="helmet_a" RaceLock="human" />
+</ExtendedItemObjectPropertiesRoot>
+""";
+
+    // Like lords with tor_heroes.xml: an edit that writes the item file and the sidecar is
+    // checked as a whole, so a refused item file means the sidecar is not written either.
+    [Fact]
+    public void A_refused_item_file_means_the_sidecar_is_not_written_either()
+    {
+        var store = BuildStoreWithXsds();
+
+        Assert.Throws<SaveRefusedException>(() => store.UpdateEntry("tor_armors.xml", "helmet_a",
+            new Dictionary<string, string?> { ["RaceLock"] = "dwarf", ["value"] = "not a number" }));
+
+        Assert.Equal(RefusalMain, File.ReadAllText(_mainFilePath));
+        Assert.Equal(RefusalSidecar, File.ReadAllText(_sidecarPath));
+        Assert.Equal("human", store.GetEntry("tor_armors.xml", "helmet_a")!.GetAttributeValue("RaceLock"));
+    }
+
+    // The sidecar is checked against its own XSD: a refused sidecar means neither file is written.
+    [Fact]
+    public void A_refused_sidecar_means_the_item_file_is_not_written_either()
+    {
+        var store = BuildStoreWithXsds();
+
+        var refused = Assert.Throws<SaveRefusedException>(() => store.UpdateEntry("tor_armors.xml", "helmet_a",
+            new Dictionary<string, string?> { ["RaceLock"] = "not a race", ["value"] = "200" }));
+
+        Assert.Contains(refused.Problems, p => p.Message.StartsWith("tor_extendeditemproperties.xml: "));
+        Assert.Equal(RefusalMain, File.ReadAllText(_mainFilePath));
+        Assert.Equal(RefusalSidecar, File.ReadAllText(_sidecarPath));
+        Assert.False(File.Exists(_mainFilePath + ".tmp"));
+        Assert.False(File.Exists(_sidecarPath + ".tmp"));
+    }
+
+    // A sidecar that cannot be read or written (here: locked by another program) is a refused save,
+    // not a success: neither file is written, and the entry reads back as it is on disk.
+    [Fact]
+    public void A_locked_sidecar_refuses_the_save()
+    {
+        var store = BuildStoreWithXsds();
+        store.GetEntry("tor_armors.xml", "helmet_a"); // loaded before the lock
+
+        using (new FileStream(_sidecarPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var refused = Assert.Throws<SaveRefusedException>(() => store.UpdateEntry("tor_armors.xml", "helmet_a",
+                new Dictionary<string, string?> { ["RaceLock"] = "dwarf", ["value"] = "200" }));
+            var problem = Assert.Single(refused.Problems);
+            Assert.Equal(("helmet_a", "RaceLock"), (problem.EntryId, problem.Attribute));
+        }
+
+        Assert.Equal(RefusalMain, File.ReadAllText(_mainFilePath));
+        Assert.Equal(RefusalSidecar, File.ReadAllText(_sidecarPath));
+        Assert.Equal("human", store.GetEntry("tor_armors.xml", "helmet_a")!.GetAttributeValue("RaceLock"));
+    }
+
+    // An update that fails before its save leaves nothing behind for the next save to write,
+    // whether or not the sidecar already has a value for the entry.
+    [Theory]
+    [InlineData("helmet_a")]
+    [InlineData("helmet_b")]
+    public void A_failed_update_is_not_written_by_the_next_save(string id)
+    {
+        var store = BuildStoreWithXsds();
+        File.WriteAllText(_mainFilePath, RefusalMain.Replace("</Items>",
+            "  <Item id=\"helmet_b\" name=\"Helmet B\" value=\"100\" />\r\n</Items>"));
+
+        Assert.Throws<System.Xml.XmlException>(() => store.UpdateEntry("tor_armors.xml", id,
+            new Dictionary<string, string?> { ["RaceLock"] = "dwarf", ["not a name"] = "x" }));
+        store.UpdateEntry("tor_armors.xml", id, new Dictionary<string, string?> { ["value"] = "200" });
+
+        Assert.DoesNotContain("dwarf", File.ReadAllText(_sidecarPath));
+        Assert.Contains("200", File.ReadAllText(_mainFilePath));
+    }
+
+    // Several edits to one file in a save: only the bad one is refused, not those after it.
+    [Fact]
+    public void A_refused_edit_does_not_make_the_next_edit_to_the_same_file_fail()
+    {
+        BuildStoreWithXsds();
+        var service = new CrossReferenceService
+        {
+            Contracts = new TORTools.Core.Schema.XsdContracts(new WorkspaceConfig
+                { BannerlordPath = _tempDir, TorCorePath = Path.Combine(_tempDir, "Modules", "TOR_Core") }),
+        };
+        var raceLock = new TORTools.Core.Schema.CrossReferenceConfig
+            { SourceFile = "x.xml", SourceKeyField = "ItemStringId", SourceValuePath = "@RaceLock" };
+
+        using (var batch = SafeFileWriter.BeginBatch())
+        {
+            Assert.Empty(service.UpdateInSave(_sidecarPath, raceLock, "RaceLock", "first", ["dwarf"], true));
+            Assert.Single(service.UpdateInSave(_sidecarPath, raceLock, "RaceLock", "bad", ["not a race"], true));
+            Assert.Empty(service.UpdateInSave(_sidecarPath, raceLock, "RaceLock", "last", ["human"], true));
+            batch.Commit();
+        }
+
+        var keys = XDocument.Load(_sidecarPath).Root!.Elements().Select(e => e.Attribute("ItemStringId")!.Value);
+        Assert.Equal(["helmet_a", "first", "last"], keys);
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(_sidecarPath)!)); // no .tmp left
+    }
+
+    // The files above, with an XSD for each: the item's value must be a number, RaceLock human or dwarf.
+    private StandaloneDocumentStore BuildStoreWithXsds()
+    {
+        File.WriteAllText(_mainFilePath, RefusalMain);
+        File.WriteAllText(_sidecarPath, RefusalSidecar);
+
+        var torCore = Path.Combine(_tempDir, "Modules", "TOR_Core");
+        var xsdDir = Path.Combine(torCore, "ModuleData", "XmlSchemas");
+        Directory.CreateDirectory(xsdDir);
+        Directory.CreateDirectory(Path.Combine(_tempDir, "XmlSchemas"));
+        File.WriteAllText(Path.Combine(xsdDir, "tor_armors.xsd"), """
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="Items">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Item" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="value" type="xs:int" />
+            <xs:anyAttribute processContents="skip" />
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
+""");
+        File.WriteAllText(Path.Combine(xsdDir, "tor_extendeditemproperties.xsd"), """
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="ExtendedItemObjectPropertiesRoot">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="ExtendedItemObjectProperties" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="ItemStringId" type="xs:string" use="required" />
+            <xs:attribute name="RaceLock">
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="human" /><xs:enumeration value="dwarf" />
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:anyAttribute processContents="skip" />
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
+""");
+
+        var xmlService = new XmlDocumentService();
+        var store = new StandaloneDocumentStore(xmlService, new StubWorkspaceService(_mainFilePath));
+        store.Initialize();
+        xmlService.Contracts = new TORTools.Core.Schema.XsdContracts(
+            new WorkspaceConfig { BannerlordPath = _tempDir, TorCorePath = torCore });
+        return store;
+    }
+
     private StandaloneDocumentStore BuildStore()
     {
         var xmlService = new XmlDocumentService();

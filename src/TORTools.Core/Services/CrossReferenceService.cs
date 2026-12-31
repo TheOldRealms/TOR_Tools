@@ -43,6 +43,11 @@ public class CrossReferenceService
     private readonly object _cacheLock = new();
 
     /// <summary>
+    /// The XSDs a written source file is checked against (see SafeFileWriter); null checks only that it is XML.
+    /// </summary>
+    public XsdContracts? Contracts { get; set; }
+
+    /// <summary>
     /// Parses a source value path into element parts and optional attribute name.
     /// Handles: @AttrName, Container/Element, Container/Element/@AttrName
     /// </summary>
@@ -305,6 +310,20 @@ public class CrossReferenceService
     /// <returns>True if update was successful</returns>
     public bool UpdateCrossReference(string sourceFilePath, CrossReferenceConfig config, string localKey, List<string> newValues, bool compactFormat = true)
     {
+        try
+        {
+            return WriteValue(sourceFilePath, config, localKey, newValues, compactFormat);
+        }
+        catch (SaveRefusedException refused)
+        {
+            Console.Error.WriteLine($"[CrossReferenceService] {refused.Message}");
+            return false;
+        }
+    }
+
+    // UpdateCrossReference, but a refused write throws SaveRefusedException, which says why.
+    private bool WriteValue(string sourceFilePath, CrossReferenceConfig config, string localKey, List<string> newValues, bool compactFormat)
+    {
         if (!File.Exists(sourceFilePath))
         {
             Console.Error.WriteLine($"[CrossReferenceService] Cannot update - source file not found: {sourceFilePath}");
@@ -313,7 +332,7 @@ public class CrossReferenceService
 
         try
         {
-            var doc = XDocument.Load(sourceFilePath, LoadOptions.PreserveWhitespace);
+            var doc = XDocument.Load(SafeFileWriter.PathToRead(sourceFilePath), LoadOptions.PreserveWhitespace);
             var root = doc.Root;
             if (root == null)
                 return false;
@@ -451,10 +470,33 @@ public class CrossReferenceService
 
             return true;
         }
+        catch (SaveRefusedException)
+        {
+            throw; // the file is left as it was; the caller lists why
+        }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[CrossReferenceService] Error updating {sourceFilePath}: {ex.Message}");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// UpdateCrossReference for a save, which lists its problems: why field of localKey was not written, or an empty list.
+    /// </summary>
+    public List<SaveProblem> UpdateInSave(string sourceFilePath, CrossReferenceConfig config, string field,
+        string localKey, List<string> newValues, bool compactFormat)
+    {
+        var file = Path.GetFileName(sourceFilePath) + ": ";
+        try
+        {
+            return WriteValue(sourceFilePath, config, localKey, newValues, compactFormat)
+                ? new List<SaveProblem>()
+                : new List<SaveProblem> { new(localKey, field, file + "the file could not be read or written.") };
+        }
+        catch (SaveRefusedException refused)
+        {
+            return refused.Problems.Select(p => new SaveProblem(localKey, field, file + p.Message)).ToList();
         }
     }
 
@@ -507,7 +549,7 @@ public class CrossReferenceService
             }
 
             XDocument sidecarDoc;
-            try { sidecarDoc = XDocument.Load(sourcePath, LoadOptions.PreserveWhitespace); }
+            try { sidecarDoc = XDocument.Load(SafeFileWriter.PathToRead(sourcePath), LoadOptions.PreserveWhitespace); }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[MigrateInline] Failed to load {sourcePath}: {ex.Message}");
@@ -577,7 +619,7 @@ public class CrossReferenceService
     /// <summary>
     /// Saves an XDocument with the specified format.
     /// </summary>
-    private static void SaveDocument(XDocument doc, string filePath, bool compactFormat)
+    private void SaveDocument(XDocument doc, string filePath, bool compactFormat)
     {
         var sb = new System.Text.StringBuilder();
         var indent = "  "; // 2 spaces
@@ -603,15 +645,8 @@ public class CrossReferenceService
             sb.Append($"</{root.Name.LocalName}>");
         }
 
-        var content = sb.ToString();
-
-        // Write with UTF-8 BOM
-        using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write);
-        byte[] bom = { 0xEF, 0xBB, 0xBF };
-        stream.Write(bom, 0, bom.Length);
-
-        using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
-        writer.Write(content);
+        // UTF-8 with a BOM, checked before it replaces the file (or held until a save batch commits).
+        SafeFileWriter.Write(filePath, sb.ToString(), bom: true, Contracts);
     }
 
     /// <summary>
