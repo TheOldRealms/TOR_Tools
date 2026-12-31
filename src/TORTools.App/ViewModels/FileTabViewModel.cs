@@ -741,29 +741,29 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
         var sourceSchema = schemaService.GetSchema(sourceFileName);
         var compactFormat = sourceSchema?.CompactFormat ?? true; // Default to compact if schema not found
 
-        // Update the source file
-        var success = _crossRefService.UpdateCrossReference(sourceFilePath, fieldDef.CrossReference, localKey, valueList, compactFormat);
+        // Held until Save, which writes the source file with the main file, as tor_heroes.xml is
+        // with tor_lords.xml: checked together, so one refused means neither is written.
+        Context.PendingCrossRefs[(fieldName, localKey)] =
+            new PendingCrossRef(sourceFilePath, fieldDef.CrossReference, valueList, compactFormat);
 
-        if (success)
+        // Update the in-memory cache
+        // Ensure the field entry exists in the cache
+        if (!_crossRefData.ContainsKey(fieldName))
         {
-            // Update the in-memory cache
-            // Ensure the field entry exists in the cache
-            if (!_crossRefData.ContainsKey(fieldName))
-            {
-                _crossRefData[fieldName] = new Dictionary<string, List<string>>();
-            }
-
-            if (valueList.Count > 0)
-            {
-                _crossRefData[fieldName][localKey] = valueList;
-            }
-            else
-            {
-                _crossRefData[fieldName].Remove(localKey);
-            }
+            _crossRefData[fieldName] = new Dictionary<string, List<string>>();
         }
 
-        return success;
+        if (valueList.Count > 0)
+        {
+            _crossRefData[fieldName][localKey] = valueList;
+        }
+        else
+        {
+            _crossRefData[fieldName].Remove(localKey);
+        }
+
+        MarkAsModified();
+        return true;
     }
 
     /// <summary>
@@ -998,6 +998,7 @@ public partial class FileTabViewModel : ViewModelBase, IDisposable
 
         LoadFile();
         _undoRedoService.Clear();
+        Context.PendingCrossRefs.Clear();
         Context.HasUnsavedChanges = false;
         HasUnsavedChanges = false;
 

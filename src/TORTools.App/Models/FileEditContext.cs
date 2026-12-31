@@ -108,6 +108,13 @@ public class FileEditContext
     public IReadOnlySet<string> ColumnsNotSaved { get; set; } = new HashSet<string>();
 
     /// <summary>
+    /// Values edited in a column kept in another file (e.g. RaceLock in tor_extendeditemproperties.xml,
+    /// Add. HP in tor_extendedunitproperties.xml), keyed by (column, local key). The next save writes
+    /// them with the main file, all checked before any file is replaced, as with tor_heroes.xml.
+    /// </summary>
+    public Dictionary<(string Field, string LocalKey), PendingCrossRef> PendingCrossRefs { get; } = new();
+
+    /// <summary>
     /// Clears all state (for reload scenarios).
     /// </summary>
     public void Clear()
@@ -123,8 +130,12 @@ public class FileEditContext
         CrossRefDisplayNames.Clear();
         NewEntries.Clear();
         RemovedEntries.Clear();
+        PendingCrossRefs.Clear();
         HasUnsavedChanges = false;
         HasError = false;
         ErrorMessage = "";
     }
 }
+
+/// <summary>An edited value for the file that holds a crossReference column (see PendingCrossRefs).</summary>
+public sealed record PendingCrossRef(string SourcePath, CrossReferenceConfig Config, List<string> Values, bool CompactFormat);
