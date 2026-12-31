@@ -429,7 +429,8 @@ public class QueryTools(IDocumentStore documentStore, QueryService queryService)
         return new QueryEntryDto
         {
             Id = entry.Id,
-            Attributes = attributes
+            Attributes = attributes,
+            LocalizationKeys = EntryTools.KeysOf(entry, attributes.ContainsKey)
         };
     }
 }
@@ -464,6 +465,9 @@ public class QueryEntryDto
 
     [JsonPropertyName("attributes")]
     public Dictionary<string, string?> Attributes { get; set; } = new();
+
+    [JsonPropertyName("localization_keys")]
+    public Dictionary<string, string>? LocalizationKeys { get; set; }
 }
 
 public class FindReferencesResult

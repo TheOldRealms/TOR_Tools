@@ -242,7 +242,7 @@ public class StringsTools(IDocumentStore documentStore)
         }
 
         // Generate localization key from ID
-        var locKey = id.StartsWith("str_") ? id : LocalizationHelper.GenerateKey(id);
+        var locKey = LocalizationHelper.KeyForId(id);
         var wrappedText = LocalizationHelper.Wrap(locKey, text);
 
         // Update the entry with all attributes including category/subcategory

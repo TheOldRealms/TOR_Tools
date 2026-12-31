@@ -400,7 +400,7 @@ public class StandaloneDocumentStore : IDocumentStore
             string.Equals(e.Id, entryId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public XmlEntry? CreateEntry(string fileKey, string? templateId = null)
+    public XmlEntry? CreateEntry(string fileKey, string? templateId = null, string? newId = null)
     {
         Log($"CreateEntry({fileKey}, template={templateId ?? "none"})");
         var doc = GetDocument(fileKey);
@@ -417,7 +417,7 @@ public class StandaloneDocumentStore : IDocumentStore
             Log($"CreateEntry -> using template: {template?.Id ?? "NOT FOUND"}");
         }
 
-        var newEntry = _xmlService.AddEntry(doc, template);
+        var newEntry = _xmlService.AddEntry(doc, template, newId);
         Log($"CreateEntry -> created entry id={newEntry.Id}");
 
         // Auto-save

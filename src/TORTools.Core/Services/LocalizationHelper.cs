@@ -74,6 +74,14 @@ public static partial class LocalizationHelper
         return $"str_{id}";
     }
 
+    /// <summary>The key in {=!}: the game shows the text, and nobody translates it.</summary>
+    public const string UntranslatedKey = "!";
+
+    /// <summary>
+    /// The key for the text of a new entry: the id itself when it starts with str_, else str_[id].
+    /// </summary>
+    public static string KeyForId(string id) => id.StartsWith("str_") ? id : GenerateKey(id);
+
     /// <summary>
     /// Updates the localization key in a raw value string, preserving the display text.
     /// </summary>

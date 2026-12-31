@@ -59,7 +59,7 @@ public interface IDocumentStore
     /// <summary>
     /// Creates a new entry, optionally based on a template.
     /// </summary>
-    XmlEntry? CreateEntry(string fileKey, string? templateId = null);
+    XmlEntry? CreateEntry(string fileKey, string? templateId = null, string? newId = null);
 
     /// <summary>
     /// Updates an entry's attributes.
