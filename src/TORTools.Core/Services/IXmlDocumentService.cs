@@ -56,8 +56,9 @@ public interface IXmlDocumentService
 
     /// <summary>
     /// Adds a new entry to the document, copying structure from a template entry.
+    /// Without newId, the new id is the template's with _copy added.
     /// </summary>
-    XmlEntry AddEntry(XmlDocumentWrapper document, XmlEntry? template = null);
+    XmlEntry AddEntry(XmlDocumentWrapper document, XmlEntry? template = null, string? newId = null);
 
     /// <summary>
     /// Removes an entry from the document.

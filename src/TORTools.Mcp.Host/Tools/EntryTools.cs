@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Xml.Linq;
 using ModelContextProtocol.Server;
 using TORTools.Core.DocumentStore;
 using TORTools.Core.Models;
+using TORTools.Core.Services;
 
 using static TORTools.Core.DocumentStore.StandaloneDocumentStore;
 
@@ -63,7 +65,25 @@ public class EntryTools(IDocumentStore documentStore)
         string? attributes = null)
     {
         Log("Tool", $"create_entry(file={file}, templateId={templateId ?? "null"}, attributes={attributes ?? "null"})");
-        var newEntry = documentStore.CreateEntry(file, templateId);
+        // Everything that can be refused is checked first, so a refused create writes nothing.
+        Dictionary<string, string?>? attrDict = null;
+        if (!string.IsNullOrWhiteSpace(attributes))
+        {
+            try
+            {
+                attrDict = JsonSerializer.Deserialize<Dictionary<string, string?>>(attributes);
+            }
+            catch (JsonException ex)
+            {
+                return new CreateEntryResult { Success = false, Error = $"Invalid attributes JSON: {ex.Message}" };
+            }
+        }
+
+        var newId = attrDict?.GetValueOrDefault("id");
+        if (newId != null && documentStore.GetEntry(file, newId) != null)
+            return new CreateEntryResult { Success = false, Error = $"Entry '{newId}' already exists in '{file}'." };
+
+        var newEntry = documentStore.CreateEntry(file, templateId, newId);
         if (newEntry == null)
         {
             return new CreateEntryResult
@@ -74,32 +94,25 @@ public class EntryTools(IDocumentStore documentStore)
         }
 
         // Apply initial attributes if provided
-        if (!string.IsNullOrWhiteSpace(attributes))
+        if (attrDict != null && newEntry.Id != null)
         {
             try
             {
-                var attrDict = JsonSerializer.Deserialize<Dictionary<string, string?>>(attributes);
-                if (attrDict != null && newEntry.Id != null)
-                {
-                    documentStore.UpdateEntry(file, newEntry.Id, attrDict);
-                    // Refresh entry to get updated values
-                    newEntry = documentStore.GetEntry(file, newEntry.Id);
-                }
+                documentStore.UpdateEntry(file, newEntry.Id, attrDict);
             }
-            catch (JsonException ex)
+            catch (SaveRefusedException)
             {
-                return new CreateEntryResult
-                {
-                    Success = false,
-                    Error = $"Invalid attributes JSON: {ex.Message}"
-                };
+                documentStore.DeleteEntry(file, newEntry.Id); // it was saved without the attributes
+                throw;
             }
+            newEntry = documentStore.GetEntry(file, newId ?? newEntry.Id) ?? newEntry;
         }
 
         return new CreateEntryResult
         {
             Success = true,
-            Entry = MapEntry(newEntry!)
+            Entry = MapEntry(newEntry),
+            Warning = SharedKeysWarning(newEntry)
         };
     }
 
@@ -220,8 +233,29 @@ public class EntryTools(IDocumentStore documentStore)
         {
             Success = true,
             OriginalId = id,
-            Entry = MapEntry(newEntry)
+            Entry = MapEntry(newEntry),
+            Warning = SharedKeysWarning(newEntry)
         };
+    }
+
+    /// <summary>The {=key} of each attribute that has one and is in the reply, or null when none has.</summary>
+    internal static Dictionary<string, string>? KeysOf(XmlEntry entry, Func<string, bool> inReply)
+    {
+        var keys = entry.Attributes.Where(a => a.LocalizationKey != null && inReply(a.Name))
+            .ToDictionary(a => a.Name, a => a.LocalizationKey!);
+        return keys.Count > 0 ? keys : null;
+    }
+
+    // A new row gets its own keys on its attributes; texts in nested elements still have the template's.
+    private static string? SharedKeysWarning(XmlEntry entry)
+    {
+        var keys = entry.OriginalElement.Descendants()
+            .SelectMany(e => e.Attributes().Select(a => a.Value).Concat(e.Nodes().OfType<XText>().Select(t => t.Value.Trim())))
+            .Select(v => LocalizationHelper.Unwrap(v).key)
+            .Where(k => k is not (null or LocalizationHelper.UntranslatedKey))
+            .Distinct().ToList();
+        return keys.Count == 0 ? null
+            : $"{keys.Count} nested text key(s) are shared with the original: {string.Join(", ", keys.Take(10))}";
     }
 
     private static EntryDto MapEntry(XmlEntry entry)
@@ -234,6 +268,7 @@ public class EntryTools(IDocumentStore documentStore)
             Attributes = entry.Attributes.ToDictionary(
                 a => a.Name,
                 a => (string?)a.DisplayValue),
+            LocalizationKeys = KeysOf(entry, _ => true),
             Children = entry.Children.Count > 0
                 ? entry.Children.Select(MapEntry).ToList()
                 : null
@@ -262,6 +297,9 @@ public class CreateEntryResult
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }
+
+    [JsonPropertyName("warning")]
+    public string? Warning { get; set; }
 
     [JsonPropertyName("entry")]
     public EntryDto? Entry { get; set; }
@@ -305,6 +343,9 @@ public class DuplicateEntryResult
     [JsonPropertyName("error")]
     public string? Error { get; set; }
 
+    [JsonPropertyName("warning")]
+    public string? Warning { get; set; }
+
     [JsonPropertyName("entry")]
     public EntryDto? Entry { get; set; }
 }
@@ -322,6 +363,10 @@ public class EntryDto
 
     [JsonPropertyName("attributes")]
     public Dictionary<string, string?> Attributes { get; set; } = new();
+
+    /// <summary>The {=key} of each attribute that has one; Attributes shows the text without it.</summary>
+    [JsonPropertyName("localization_keys")]
+    public Dictionary<string, string>? LocalizationKeys { get; set; }
 
     [JsonPropertyName("children")]
     public List<EntryDto>? Children { get; set; }

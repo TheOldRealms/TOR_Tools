@@ -832,7 +832,7 @@ public class XmlDocumentService : IXmlDocumentService
     /// <summary>
     /// Adds a new entry to the document.
     /// </summary>
-    public XmlEntry AddEntry(XmlDocumentWrapper document, XmlEntry? template = null)
+    public XmlEntry AddEntry(XmlDocumentWrapper document, XmlEntry? template = null, string? newId = null)
     {
         var root = document.Document.Root;
         if (root == null)
@@ -849,27 +849,19 @@ public class XmlDocumentService : IXmlDocumentService
             var idAttr = newElement.Attribute("id");
             if (idAttr != null)
             {
-                idAttr.Value = GenerateNewId(document, idAttr.Value);
-            }
+                idAttr.Value = newId ?? GenerateNewId(document, idAttr.Value);
+                GiveOwnKeys(root, newElement, idAttr.Value);
 
-            // Update name localization key if present
-            var nameAttr = newElement.Attribute("name");
-            if (nameAttr != null && idAttr != null)
-            {
-                var (key, text) = LocalizationHelper.Unwrap(nameAttr.Value);
-                if (key != null)
-                {
-                    nameAttr.Value = LocalizationHelper.Wrap(
-                        LocalizationHelper.GenerateKey(idAttr.Value),
-                        text + " (Copy)");
-                }
+                var nameAttr = newElement.Attribute("name");
+                if (nameAttr != null && LocalizationHelper.HasKey(nameAttr.Value))
+                    nameAttr.Value += " (Copy)";
             }
         }
         else
         {
             // Create minimal new element
             newElement = new XElement(document.EntryElementName);
-            newElement.SetAttributeValue("id", GenerateNewId(document, "new_entry"));
+            newElement.SetAttributeValue("id", newId ?? GenerateNewId(document, "new_entry"));
         }
 
         // Add proper indentation before the element
@@ -979,6 +971,33 @@ public class XmlDocumentService : IXmlDocumentService
         }
 
         return "  "; // Default to 2 spaces
+    }
+
+    /// <summary>
+    /// Replaces the {=key} of each attribute of a copied element with one made from its new id, so that
+    /// the copy and the original do not share a text. With several texts, all but the name get the
+    /// attribute name added to the key. {=!} (do not translate) stays. Nested elements are not changed.
+    /// </summary>
+    private static void GiveOwnKeys(XElement root, XElement copy, string id)
+    {
+        var used = root.Descendants().Attributes()
+            .Select(a => LocalizationHelper.Unwrap(a.Value).key).ToHashSet();
+        var texts = copy.Attributes()
+            .Where(a => LocalizationHelper.Unwrap(a.Value).key is not (null or LocalizationHelper.UntranslatedKey))
+            .ToList();
+
+        foreach (var attribute in texts)
+        {
+            var baseKey = LocalizationHelper.KeyForId(id);
+            if (texts.Count > 1 && attribute.Name != "name")
+                baseKey += "_" + attribute.Name.LocalName;
+
+            var key = baseKey;
+            for (var counter = 1; !used.Add(key); counter++)
+                key = $"{baseKey}_{counter}";
+
+            attribute.Value = LocalizationHelper.UpdateKey(attribute.Value, key);
+        }
     }
 
     private static string GenerateNewId(XmlDocumentWrapper document, string baseId)

@@ -58,24 +58,40 @@ public class FileSaverService
                 GenerateCivilianClones(context);
             }
 
+            // Every file this save writes (the main file, split files, the merged data file, the files
+            // that hold its crossReference columns) is checked first, and only if all pass are they
+            // replaced; one refused means none is.
+            using var batch = SafeFileWriter.BeginBatch();
+            var problems = new List<SaveProblem>();
+            var originalContent = context.Document.OriginalContent;
+            var documentUnsaved = context.Document.HasUnsavedChanges;
+            _crossRefService.Contracts = _xmlService.Contracts;
+
+            // Edited crossReference values (e.g. RaceLock in tor_extendeditemproperties.xml).
+            // A refused one is listed on its row and column.
+            foreach (var ((field, localKey), pending) in context.PendingCrossRefs)
+                problems.AddRange(_crossRefService.UpdateInSave(pending.SourcePath, pending.Config, field, localKey,
+                    pending.Values, pending.CompactFormat));
+
             // Migrate legacy inline crossRef-with-sourceFile values (e.g. inline
             // RaceLock="gor2" on <Item>) to their sidecar before the strip below drops
             // them. Mirrors StandaloneDocumentStore.SaveDocument.
             var migrationBaseDir = Path.GetDirectoryName(context.FilePath);
             if (!string.IsNullOrEmpty(migrationBaseDir))
             {
-                var migrated = _crossRefService.MigrateInlineLinkedFields(
-                    context.XmlEntries, context.Schema, migrationBaseDir, _pathResolver);
-                if (migrated > 0)
-                    Console.WriteLine($"[Save] Migrated {migrated} inline crossRef values to sidecar(s)");
+                try
+                {
+                    var migrated = _crossRefService.MigrateInlineLinkedFields(
+                        context.XmlEntries, context.Schema, migrationBaseDir, _pathResolver);
+                    if (migrated > 0)
+                        Console.WriteLine($"[Save] Migrated {migrated} inline crossRef values to sidecar(s)");
+                }
+                catch (SaveRefusedException refused)
+                {
+                    var file = Path.GetFileName(refused.FilePath);
+                    problems.AddRange(refused.Problems.Select(p => p with { Message = file + ": " + p.Message }));
+                }
             }
-
-            // Every file this save writes (the main file, split files, the merged data file) is
-            // checked first, and only if all pass are they replaced; one refused means none is.
-            using var batch = SafeFileWriter.BeginBatch();
-            var problems = new List<SaveProblem>();
-            var originalContent = context.Document.OriginalContent;
-            var documentUnsaved = context.Document.HasUnsavedChanges;
 
             try
             {
@@ -177,10 +193,23 @@ public class FileSaverService
                 context.PartlySaved = new SaveRefusedException(context.FilePath,
                     new List<SaveProblem> { new(null, null, "only " + string.Join(", ", batch.Written.Select(Path.GetFileName))
                         + " could be written; the rest could not: " + ex.Message) });
-                context.ColumnsNotSaved = mergedPath != null && !batch.Written.Contains(mergedPath)
+                var notSaved = mergedPath != null && !batch.Written.Contains(mergedPath)
                     ? context.Schema.MergedDataFile!.FieldMappings.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    : new HashSet<string>();
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ((field, _), pending) in context.PendingCrossRefs)
+                {
+                    if (!batch.Written.Contains(pending.SourcePath))
+                        notSaved.Add(field);
+                }
+                context.ColumnsNotSaved = notSaved;
             }
+
+            // Edited crossReference values are saved now; if only part was written, those whose
+            // file was not stay held for the next save.
+            foreach (var key in context.PendingCrossRefs
+                         .Where(p => context.PartlySaved == null || batch.Written.Contains(p.Value.SourcePath))
+                         .Select(p => p.Key).ToList())
+                context.PendingCrossRefs.Remove(key);
 
             // Part of the edit not written: the tab still has unsaved changes.
             context.HasUnsavedChanges = context.PartlySaved != null;

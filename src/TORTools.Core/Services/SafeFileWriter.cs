@@ -57,7 +57,9 @@ public static class SafeFileWriter
     /// </summary>
     public static void Write(string targetPath, Action<Stream> write, XsdContracts? contracts = null)
     {
-        var tempPath = targetPath + ".tmp";
+        var heldPath = targetPath + ".tmp";
+        // Written before in this batch: check the new text apart, so if refused the earlier .tmp stays.
+        var tempPath = _batch?.Holds(heldPath) == true ? heldPath + ".new" : heldPath;
         try
         {
             using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
@@ -69,7 +71,9 @@ public static class SafeFileWriter
 
             if (_batch != null)
             {
-                _batch.Add(targetPath, tempPath); // moved by Commit, with the rest of the batch
+                if (tempPath != heldPath)
+                    File.Move(tempPath, heldPath, overwrite: true);
+                _batch.Add(targetPath, heldPath); // moved by Commit, with the rest of the batch
                 return;
             }
             File.Move(tempPath, targetPath, overwrite: true);
@@ -93,12 +97,26 @@ public static class SafeFileWriter
 
     [ThreadStatic] private static SaveBatch? _batch;
 
+    /// <summary>
+    /// The file to read for path: in a batch that already wrote path, its .tmp (what Commit will
+    /// put there), so a second change to the same file in one save builds on the first.
+    /// </summary>
+    public static string PathToRead(string path)
+    {
+        var temp = path + ".tmp";
+        return _batch?.Holds(temp) == true ? temp : path;
+    }
+
     public sealed class SaveBatch : IDisposable
     {
         private readonly List<(string Target, string Temp)> _pending = new();
         private readonly List<string> _written = new();
 
-        internal void Add(string target, string temp) => _pending.Add((target, temp));
+        internal void Add(string target, string temp)
+        {
+            if (!_pending.Contains((target, temp)))
+                _pending.Add((target, temp)); // written again in this batch: its .tmp is the latest
+        }
 
         internal bool Holds(string temp) => _pending.Any(p => p.Temp == temp);
 

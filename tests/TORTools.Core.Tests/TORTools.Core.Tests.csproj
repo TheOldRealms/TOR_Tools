@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TORTools.Core\TORTools.Core.csproj" />
+    <ProjectReference Include="..\..\src\TORTools.Mcp.Host\TORTools.Mcp.Host.csproj" />
   </ItemGroup>
 
   <ItemGroup>

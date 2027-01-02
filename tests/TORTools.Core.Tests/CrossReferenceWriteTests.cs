@@ -52,6 +52,34 @@ public class CrossReferenceWriteTests : IDisposable
         Assert.Equal(["Prestige"], Read("ResourceCost/@ResourceType", "lord_a"));
     }
 
+    // A save holds its writes until commit: two edits to the same file in one save both land.
+    [Fact]
+    public void Two_edits_to_one_file_in_a_save_batch_are_both_written_on_commit()
+    {
+        var service = new CrossReferenceService();
+        var before = File.ReadAllText(_file);
+        using (var batch = SafeFileWriter.BeginBatch())
+        {
+            service.UpdateCrossReference(_file, Config("AdditionalHealth"), "lord_a", ["40"]);
+            service.UpdateCrossReference(_file, Config("ResourceCost/@UpkeepCost"), "lord_a", ["5"]);
+            Assert.Equal(before, File.ReadAllText(_file)); // nothing replaced before commit
+            batch.Commit();
+        }
+
+        Assert.Equal(["40"], Read("AdditionalHealth", "lord_a"));
+        Assert.Equal(["5"], Read("ResourceCost/@UpkeepCost", "lord_a"));
+        Assert.False(File.Exists(_file + ".tmp"));
+    }
+
+    // Text that would make the file invalid XML: false, as for any failed update, and the file is kept.
+    [Fact]
+    public void An_update_that_is_refused_returns_false_and_leaves_the_file()
+    {
+        var before = File.ReadAllText(_file);
+        Assert.False(new CrossReferenceService().UpdateCrossReference(_file, Config("AdditionalHealth"), "lord_a", ["4\u00010"]));
+        Assert.Equal(before, File.ReadAllText(_file));
+    }
+
     [Fact]
     public void A_new_character_gets_its_own_entry()
     {

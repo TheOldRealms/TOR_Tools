@@ -135,22 +135,61 @@ public class StandaloneDocumentStoreLinkedFieldTests : IDisposable
     [Fact]
     public void A_refused_sidecar_means_the_main_file_is_not_written_either()
     {
-        const string main = """
+        var store = BuildStoreWithMetadataXsd();
+
+        Action save = () => store.UpdateEntry("tor_strings.xml", "entry", new Dictionary<string, string?>
+        {
+            ["text"] = "{=entry}Changed",
+            ["category"] = "Not a category",
+        });
+
+        var refused = Assert.Throws<SaveRefusedException>(save);
+        Assert.Contains(refused.Problems, p => p.Message.StartsWith("tor_strings_metadata.xml: "));
+        Assert.Equal(RefusalMain, File.ReadAllText(_mainFilePath));
+        Assert.Equal(RefusalMetadata, File.ReadAllText(_metadataFilePath));
+        Assert.False(File.Exists(_mainFilePath + ".tmp"));
+        Assert.False(File.Exists(_metadataFilePath + ".tmp"));
+    }
+
+    // After a refused save, reading the entry again gives what is on disk, not the refused values.
+    [Fact]
+    public void After_a_refused_save_the_entry_reads_back_as_it_is_on_disk()
+    {
+        var store = BuildStoreWithMetadataXsd();
+
+        Assert.Throws<SaveRefusedException>(() => store.UpdateEntry("tor_strings.xml", "entry",
+            new Dictionary<string, string?>
+            {
+                ["text"] = "{=entry}Changed",
+                ["category"] = "Not a category",
+            }));
+
+        var entry = store.GetEntry("tor_strings.xml", "entry");
+        Assert.NotNull(entry);
+        Assert.Equal("{=entry}Text", entry!.GetAttributeValue("text"));
+        Assert.Equal("Units", entry.GetAttributeValue("category"));
+    }
+
+    private const string RefusalMain = """
 <?xml version="1.0" encoding="UTF-8"?>
 <strings>
   <string id="entry" text="{=entry}Text" />
 </strings>
 """;
-        const string metadata = """
+
+    private const string RefusalMetadata = """
 <?xml version="1.0" encoding="UTF-8"?>
 <StringMetadata>
   <String id="entry" category="Units" />
 </StringMetadata>
 """;
-        File.WriteAllText(_mainFilePath, main);
-        File.WriteAllText(_metadataFilePath, metadata);
 
-        // An XSD for the sidecar that allows only category "Units".
+    // The two files above, plus an XSD for the sidecar that allows only category "Units".
+    private StandaloneDocumentStore BuildStoreWithMetadataXsd()
+    {
+        File.WriteAllText(_mainFilePath, RefusalMain);
+        File.WriteAllText(_metadataFilePath, RefusalMetadata);
+
         var torCore = Path.Combine(_tempDir, "Modules", "TOR_Core");
         Directory.CreateDirectory(Path.Combine(_tempDir, "XmlSchemas"));
         Directory.CreateDirectory(Path.Combine(torCore, "ModuleData", "XmlSchemas"));
@@ -182,19 +221,7 @@ public class StandaloneDocumentStoreLinkedFieldTests : IDisposable
         store.Initialize();
         xmlService.Contracts = new TORTools.Core.Schema.XsdContracts(
             new WorkspaceConfig { BannerlordPath = _tempDir, TorCorePath = torCore });
-
-        Action save = () => store.UpdateEntry("tor_strings.xml", "entry", new Dictionary<string, string?>
-        {
-            ["text"] = "{=entry}Changed",
-            ["category"] = "Not a category",
-        });
-
-        var refused = Assert.Throws<SaveRefusedException>(save);
-        Assert.Contains(refused.Problems, p => p.Message.StartsWith("tor_strings_metadata.xml: "));
-        Assert.Equal(main, File.ReadAllText(_mainFilePath));
-        Assert.Equal(metadata, File.ReadAllText(_metadataFilePath));
-        Assert.False(File.Exists(_mainFilePath + ".tmp"));
-        Assert.False(File.Exists(_metadataFilePath + ".tmp"));
+        return store;
     }
 
     private StandaloneDocumentStore BuildStore()

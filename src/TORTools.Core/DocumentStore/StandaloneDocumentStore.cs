@@ -23,6 +23,9 @@ public class StandaloneDocumentStore : IDocumentStore
     private readonly Dictionary<string, XmlFileInfo> _fileInfoCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
 
+    // A crossReference value UpdateEntry changed, written by its save with the rest.
+    private sealed record PendingValue(string SourcePath, CrossReferenceConfig Config, string Field, string LocalKey, List<string> Values);
+
     /// <summary>
     /// Enable verbose logging.
     /// </summary>
@@ -256,7 +259,9 @@ public class StandaloneDocumentStore : IDocumentStore
         }
     }
 
-    public void SaveDocument(string fileKey)
+    public void SaveDocument(string fileKey) => SaveDocument(fileKey, new List<PendingValue>());
+
+    private void SaveDocument(string fileKey, List<PendingValue> pendingCrossRefs)
     {
         lock (_lock)
         {
@@ -289,34 +294,49 @@ public class StandaloneDocumentStore : IDocumentStore
 
             Log($"SaveDocument({fileKey}) -> saving to {doc.FilePath} (compact={compactFormat}, linkedFields={excludeFields?.Count ?? 0})");
 
-            // Migrate any inline crossRef-with-sourceFile values (e.g. legacy inline
-            // RaceLock="gor2" on <Item>) to their sidecar before the strip below drops
-            // them. Without this, legacy inline values on untouched entries are
-            // silently lost on save.
-            if (schema != null && excludeFields != null)
-            {
-                var baseDirMig = Path.GetDirectoryName(doc.FilePath);
-                if (!string.IsNullOrEmpty(baseDirMig))
-                {
-                    var migrated = _crossRefService.MigrateInlineLinkedFields(
-                        _xmlService.GetEntries(doc), schema, baseDirMig, _pathResolver);
-                    if (migrated > 0)
-                        Log($"SaveDocument({fileKey}) -> migrated {migrated} inline crossRef values to sidecar(s)");
-                }
-            }
-
             // tor_strings uses groupByField="category" where category is itself a linked field,
             // so we need the special save path that reads the group value from XmlEntry attrs
             // (which include the merged-in linked values) rather than from the raw XML.
             var groupByField = schema?.GroupByField;
             var groupFieldDef = !string.IsNullOrEmpty(groupByField) ? schema!.GetField(groupByField) : null;
 
-            // The file and its sidecar are both checked before either is replaced: one refused means
-            // neither is written, and the tool error lists the problems of both.
+            // Every file this save writes (the file, its sidecar, the files that hold its crossReference
+            // values) is checked before any is replaced: one refused means none is written, and the
+            // tool error lists the problems of all of them.
             using var batch = SafeFileWriter.BeginBatch();
             var problems = new List<SaveProblem>();
             var originalContent = doc.OriginalContent;
             var documentUnsaved = doc.HasUnsavedChanges;
+            _crossRefService.Contracts = _xmlService.Contracts;
+
+            // The crossReference values this edit changed (e.g. RaceLock in tor_extendeditemproperties.xml).
+            foreach (var pending in pendingCrossRefs)
+                problems.AddRange(_crossRefService.UpdateInSave(pending.SourcePath, pending.Config, pending.Field,
+                    pending.LocalKey, pending.Values, compactFormat: true));
+
+            // Migrate any inline crossRef-with-sourceFile values (e.g. legacy inline
+            // RaceLock="gor2" on <Item>) to their sidecar before the strip below drops
+            // them. Without this, legacy inline values on untouched entries are
+            // silently lost on save. (After the edits above: the sidecar's own value wins.)
+            if (schema != null && excludeFields != null)
+            {
+                var baseDirMig = Path.GetDirectoryName(doc.FilePath);
+                if (!string.IsNullOrEmpty(baseDirMig))
+                {
+                    try
+                    {
+                        var migrated = _crossRefService.MigrateInlineLinkedFields(
+                            _xmlService.GetEntries(doc), schema, baseDirMig, _pathResolver);
+                        if (migrated > 0)
+                            Log($"SaveDocument({fileKey}) -> migrated {migrated} inline crossRef values to sidecar(s)");
+                    }
+                    catch (SaveRefusedException refused)
+                    {
+                        var file = Path.GetFileName(refused.FilePath);
+                        problems.AddRange(refused.Problems.Select(p => p with { Message = file + ": " + p.Message }));
+                    }
+                }
+            }
 
             try
             {
@@ -362,6 +382,8 @@ public class StandaloneDocumentStore : IDocumentStore
             {
                 doc.OriginalContent = originalContent;
                 doc.HasUnsavedChanges = documentUnsaved;
+                Forget(doc);
+                Log($"SaveDocument({fileKey}) -> refused; dropped the in-memory copy");
                 throw new SaveRefusedException(doc.FilePath, problems);
             }
             batch.Commit();
@@ -373,6 +395,17 @@ public class StandaloneDocumentStore : IDocumentStore
                 FileKey = fileKey,
                 ChangeType = DocumentChangeType.Saved
             });
+        }
+    }
+
+    // Every MCP edit saves straight away, so the copy in memory should match the disk. After an edit
+    // that was not saved, forget the copy: the next read loads the file again, as it is on disk.
+    private void Forget(XmlDocumentWrapper doc)
+    {
+        lock (_lock)
+        {
+            foreach (var key in _loadedDocuments.Where(d => ReferenceEquals(d.Value, doc)).Select(d => d.Key).ToList())
+                _loadedDocuments.Remove(key);
         }
     }
 
@@ -400,7 +433,7 @@ public class StandaloneDocumentStore : IDocumentStore
             string.Equals(e.Id, entryId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public XmlEntry? CreateEntry(string fileKey, string? templateId = null)
+    public XmlEntry? CreateEntry(string fileKey, string? templateId = null, string? newId = null)
     {
         Log($"CreateEntry({fileKey}, template={templateId ?? "none"})");
         var doc = GetDocument(fileKey);
@@ -417,7 +450,7 @@ public class StandaloneDocumentStore : IDocumentStore
             Log($"CreateEntry -> using template: {template?.Id ?? "NOT FOUND"}");
         }
 
-        var newEntry = _xmlService.AddEntry(doc, template);
+        var newEntry = _xmlService.AddEntry(doc, template, newId);
         Log($"CreateEntry -> created entry id={newEntry.Id}");
 
         // Auto-save
@@ -447,7 +480,10 @@ public class StandaloneDocumentStore : IDocumentStore
         var doc = GetDocument(fileKey);
         var baseDir = doc != null ? Path.GetDirectoryName(doc.FilePath) : null;
 
-        foreach (var (name, value) in attributes)
+        var pendingCrossRefs = new List<PendingValue>();
+
+        // Sets one value in memory; a crossReference value is also added to pendingCrossRefs.
+        void Set(string name, string? value)
         {
             var fieldDef = schema?.GetField(name);
             var crossRef = fieldDef?.CrossReference;
@@ -467,10 +503,11 @@ public class StandaloneDocumentStore : IDocumentStore
                         : entry.GetAttributeValue(crossRef.LocalKeyField) ?? entry.Id ?? entryId;
                     var newValues = ParseCrossRefValueList(value);
                     Log($"UpdateEntry -> crossRef {name}={value ?? "(null)"} -> {Path.GetFileName(sourcePath)} key={localKey}");
-                    _crossRefService.UpdateCrossReference(sourcePath, crossRef, localKey, newValues, compactFormat: true);
+                    // Written by the save below, checked together with the main file.
+                    pendingCrossRefs.Add(new PendingValue(sourcePath, crossRef, name, localKey, newValues));
                     // Also mirror onto the in-memory XElement so GetEntry reflects the write.
                     entry.SetAttributeValue(name, value);
-                    continue;
+                    return;
                 }
                 Log($"UpdateEntry -> crossRef {name}: source file '{crossRef.SourceFile}' not found; falling back to inline");
             }
@@ -479,8 +516,20 @@ public class StandaloneDocumentStore : IDocumentStore
             entry.SetAttributeValue(name, value);
         }
 
+        try
+        {
+            foreach (var (name, value) in attributes)
+                Set(name, value);
+        }
+        catch
+        {
+            if (doc != null)
+                Forget(doc); // some values may be set already
+            throw;
+        }
+
         // Auto-save (strips linkedField/crossRef attrs from main doc).
-        SaveDocument(fileKey);
+        SaveDocument(fileKey, pendingCrossRefs);
 
         EntryChanged?.Invoke(this, new EntryChangedEventArgs
         {
